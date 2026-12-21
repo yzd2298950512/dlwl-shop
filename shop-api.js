@@ -4,7 +4,12 @@ const { nowStr, fmtTs, yuan, STATE_TEXT } = require('./shop-store.js');
 
 function nowSec() { return String(Math.floor(Date.now() / 1000)); }
 
-/* ---------- 上架自动估价 ---------- */
+/* 三角洲账号评估 0.2 参数：1 元 = 35 万哈夫币（参考系数 35），12 款皮肤每款 +5 元，物资市场单价 */
+const EVAL_BASE_RATE = 35;
+const EVAL_SKIN_BONUS = { '怜悯': 5, '龙牙': 5, '赤枭': 5, '北极星': 5, '黑海': 5, '影锋': 5, '信条': 5, '电锯': 5, '夜枭': 5, '破晓': 5, '猎隼': 5, '苍穹': 5 };
+const EVAL_MATERIAL_UNIT = { awm: 0.6, six_head: 1, six_armor: 2, other_red_egg: 6, coffee_bean: 3 };
+
+/* ---------- 上架自动估价（比例与单价按照《三角洲账号评估 0.2》） ---------- */
 function calcAutoPrice(b) {
   const body = b && typeof b === 'object' ? b : {};
   const num = (v) => {
@@ -15,25 +20,22 @@ function calcAutoPrice(b) {
   const money = (n) => round2(n).toFixed(2);
   const fmtRate = (n) => String(round2(n));
   const goldCoin = Math.max(0, num(body.gold_coin));
-  const BASE_RATE = 20; // 基础比例：1 元 = 20 万哈夫币（1m = 100 万，即 1m 基础租金 5 元）
+  const BASE_RATE = EVAL_BASE_RATE; // 基础比例：1 元 = 35 万哈夫币（1m = 100 万，约 2.86 元；1 亿 = 285.71 元）
 
-  // 皮肤/刀皮/干员皮肤估价权重（与前端展示规则保持一致）
-  const skinWeightOf = (key, raw) => {
-    const vals = (Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(','))
+  // 皮肤加成：按照《三角洲账号评估 0.2》，12 款皮肤每款固定 +5 元
+  const skinNames = [];
+  for (const key of ['red_skin', 'knife_skin', 'gold_skin']) {
+    const vals = (Array.isArray(body[key]) ? body[key] : String(body[key] == null ? '' : body[key]).split(','))
       .map((s) => String(s || '').trim())
       .filter((s) => s && s !== '无' && !/^无[（(]/.test(s));
-    let total = 0;
     for (const v of vals) {
-      if (key === 'knife_skin' && ['处刑者', '电锯', '黑鹰'].includes(v)) continue;
-      if (['赤枭', '龙牙', '威龙-蛟龙特战队'].includes(v)) { total += 2; continue; }
-      if (key === 'red_skin' || key === 'knife_skin') total += 1;
+      if (EVAL_SKIN_BONUS[v] !== undefined && !skinNames.includes(v)) skinNames.push(v);
     }
-    return total;
-  };
-  const skinWeight = skinWeightOf('red_skin', body.red_skin) + skinWeightOf('knife_skin', body.knife_skin) + skinWeightOf('gold_skin', body.gold_skin);
-  const skinBonus = skinWeight * 30; // 每点权重增加 30 元租金
+  }
+  const skinWeight = skinNames.length;
+  const skinBonus = skinNames.reduce((sum, name) => sum + Number(EVAL_SKIN_BONUS[name] || 0), 0);
 
-  // 纯币基础租金：gold_coin 单位为 m（1m = 100 万哈夫币），1 元 = 20 万哈夫币
+  // 纯币评估：gold_coin 单位为 m（1m = 100 万哈夫币），1 亿 = 10000 / 35 ≈ 285.71 元
   const coinPriceBase = goldCoin * 100 / BASE_RATE;
   const basePrice = round2(coinPriceBase + skinBonus);
 
@@ -65,12 +67,12 @@ function calcAutoPrice(b) {
     turtle_pack: num(body.turtle_pack), slot_9_trial_card: num(body.slot_9_trial_card), blt: num(body.blt)
   };
   const extraUnit = {
-    awm: extraQty.awm <= 99 ? 0.6 : extraQty.awm <= 199 ? 0.5 : 0.4,
-    six_head: extraQty.six_head <= 10 ? 1.2 : 0.8,
-    six_armor: extraQty.six_armor <= 10 ? 2 : 1.5,
-    other_red_egg: 3,
-    coffee_bean: 0.3,
-    turtle_pack: extraQty.turtle_pack <= 10 ? 1 : 0.5,
+    awm: EVAL_MATERIAL_UNIT.awm,
+    six_head: EVAL_MATERIAL_UNIT.six_head,
+    six_armor: EVAL_MATERIAL_UNIT.six_armor,
+    other_red_egg: EVAL_MATERIAL_UNIT.other_red_egg,
+    coffee_bean: EVAL_MATERIAL_UNIT.coffee_bean,
+    turtle_pack: 1,
     slot_9_trial_card: 0,
     blt: 0.2
   };
@@ -92,7 +94,9 @@ function calcAutoPrice(b) {
     account_service_fee_rate: feeRate,
     amount_received: money(received),
     listing_channel: isAssured ? '安心区' : '普通区',
-    skin_weight: skinWeight
+    skin_weight: skinWeight,
+    skin_bonus: money(skinBonus),
+    skin_names: skinNames
   };
 }
 
@@ -180,25 +184,43 @@ function createShopApi(store, rootDir, imHub) {
     { key: 'blt', name: '巴雷特子弹', type: 'number', price: '0.4', unit: '发', remark: '请输入数字', default: 0 }
   ];
   const PACKAGE_CONSUMPTION_FIELDS = [
-    { key: 'awm', name: 'AWM', price: '', tier_rules: '0-99:0.6;100-199:0.5;200+:0.4', unit: '发', max: '2000', remark_lines: ['100发以下0.6元/发', '100-199发：0.5元/发', '200发以上统一0.4元/发'] },
-    { key: 'six_head', name: '6头', price: '', tier_rules: '0-9:1.2;10+:0.8', unit: '个', max: '2000', remark_lines: ['10个以下1.2元/个', '10个以上统一0.8元/个'] },
-    { key: 'six_armor', name: '6甲', price: '', tier_rules: '0-9:2;10+:1.5', unit: '个', max: '2000', remark_lines: ['10个以下2元/个', '10个以上统一1.5元/个'] },
-    { key: 'other_red_egg', name: '红蛋（组）', price: '3', tier_rules: '', unit: '组', max: '2000', remark_lines: ['统一3元/组'] },
-    { key: 'coffee_bean', name: '咖啡豆', price: '0.3', tier_rules: '', unit: '个', max: '2000', remark_lines: ['统一0.3元/个'] },
+    { key: 'awm', name: 'AWM', price: '0.6', tier_rules: '', unit: '发', max: '2000', remark_lines: ['统一0.6元/发'] },
+    { key: 'six_head', name: '6头', price: '1', tier_rules: '', unit: '个', max: '2000', remark_lines: ['统一1元/个'] },
+    { key: 'six_armor', name: '6甲', price: '2', tier_rules: '', unit: '个', max: '2000', remark_lines: ['统一2元/个'] },
+    { key: 'other_red_egg', name: '红蛋（组）', price: '6', tier_rules: '', unit: '组', max: '2000', remark_lines: ['统一6元/组'] },
+    { key: 'coffee_bean', name: '咖啡豆', price: '3', tier_rules: '', unit: '个', max: '2000', remark_lines: ['统一3元/个'] },
     { key: 'turtle_pack', name: '乌龟包', price: '', tier_rules: '0-9:1;10+:0.5', unit: '个', max: '2000', remark_lines: ['10个以下1元/个', '10个以上统一0.5元/个'] },
     { key: 'slot_9_trial_card', name: '3*3体验卡', price: '0', tier_rules: '', unit: '天', max: '2000', remark_lines: ['统一0元/天'] },
     { key: 'blt', name: '巴雷特子弹', price: '0.2', tier_rules: '', unit: '发', max: '2000', remark_lines: ['统一0.2元/发'] }
   ];
+  /* 三角洲账号评估 0.2 单价覆盖：AWM 0.6、6头 1、6甲 2、红蛋 6、咖啡豆 3 */
+  const EVAL_CONSUMPTION_PRICE = { awm: '0.6', six_head: '1', six_armor: '2', other_red_egg: '6', coffee_bean: '3' };
+  const EVAL_REMARK_OVERRIDE = {
+    awm: '请输入您的AWM数量，单价0.6/发',
+    six_head: '请输入您的6头（满耐）数量，单价1/个',
+    six_armor: '请输入您的6甲（满耐）数量，单价2/个',
+    coffee_bean: '选填，默认0，单价3/个（不计入预付金额）'
+  };
+  function applyEvalConsumption(list) {
+    if (!Array.isArray(list)) return list;
+    return list.map((f) => {
+      if (!f || !f.key || EVAL_CONSUMPTION_PRICE[f.key] === undefined) return f;
+      const price = EVAL_CONSUMPTION_PRICE[f.key];
+      const out = Object.assign({}, f, { price });
+      if (f.tier_rules !== undefined) { out.tier_rules = ''; out.remark_lines = ['统一' + price + '元/' + (f.unit || '个')]; }
+      return out;
+    });
+  }
   function packageCost(body) {
     const b = body || {};
     const n = (v) => { const x = Number(String(v == null ? '' : v).replace(/[^\d.-]/g, '')); return Number.isFinite(x) && x > 0 ? x : 0; };
     const qty = { awm: n(b.awm), six_head: n(b.six_head), six_armor: n(b.six_armor), other_red_egg: n(b.other_red_egg), coffee_bean: n(b.coffee_bean), turtle_pack: n(b.turtle_pack), slot_9_trial_card: n(b.slot_9_trial_card), blt: n(b.blt) };
     let total = 0;
-    total += qty.awm <= 99 ? qty.awm * 0.6 : qty.awm <= 199 ? qty.awm * 0.5 : qty.awm * 0.4;
-    total += qty.six_head <= 9 ? qty.six_head * 1.2 : qty.six_head * 0.8;
-    total += qty.six_armor <= 9 ? qty.six_armor * 2 : qty.six_armor * 1.5;
-    total += qty.other_red_egg * 3 + qty.coffee_bean * 0.3;
-    total += qty.turtle_pack <= 9 ? qty.turtle_pack * 1 : qty.turtle_pack * 0.5;
+    total += qty.awm * EVAL_MATERIAL_UNIT.awm;
+    total += qty.six_head * EVAL_MATERIAL_UNIT.six_head;
+    total += qty.six_armor * EVAL_MATERIAL_UNIT.six_armor;
+    total += qty.other_red_egg * EVAL_MATERIAL_UNIT.other_red_egg + qty.coffee_bean * EVAL_MATERIAL_UNIT.coffee_bean;
+    total += qty.turtle_pack * 1;
     total += qty.slot_9_trial_card * 0 + qty.blt * 0.2;
     return { price: (Math.round(total * 100) / 100).toFixed(2), qty };
   }
@@ -1357,15 +1379,17 @@ function createShopApi(store, rootDir, imHub) {
     /* ================= 发布表单 / 商品议价 ================= */
     if (p === '/xilumarket.form/consumption' && method === 'GET') {
       const cached = readCachedGet('/xilumarket.form/consumption');
-      return ok(Array.isArray(cached) ? cached : CONSUMPTION_FIELDS);
+      return ok(applyEvalConsumption(Array.isArray(cached) ? cached : CONSUMPTION_FIELDS));
     }
     if (p === '/xilumarket.form/package_consumption' && method === 'GET') {
       const cached = readCachedGet('/xilumarket.form/package_consumption');
-      return ok(Array.isArray(cached) ? cached : PACKAGE_CONSUMPTION_FIELDS);
+      return ok(applyEvalConsumption(Array.isArray(cached) ? cached : PACKAGE_CONSUMPTION_FIELDS));
     }
     if (p === '/xilumarket.form/data' && method === 'GET') {
       const cached = readCachedGet('/xilumarket.form/data');
-      if (Array.isArray(cached)) return ok(cached);
+      if (Array.isArray(cached)) {
+        return ok(cached.map((f) => (f && EVAL_REMARK_OVERRIDE[f.key]) ? Object.assign({}, f, { remark: EVAL_REMARK_OVERRIDE[f.key] }) : f));
+      }
       return ok([
         { key: 'gold_coin', name: '纯币', type: 'number', options: [], remark: '纯币备注单位为M（1m=100w）', required: true, filterable: true, min: 20, max: 2099 },
         { key: 'secret_kd', name: '绝密KD', type: 'number', options: [], remark: '请输入绝密模式KD值', required: true, filterable: true, min: 0, step: 0.01 },
