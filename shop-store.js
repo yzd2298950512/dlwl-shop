@@ -644,7 +644,7 @@ function createStore(rootDir) {
     for (const k of Object.keys(payload || {})) {
       if (SENSITIVE_KEYS.includes(k)) continue;
       const v = payload[k];
-      if (v === undefined || v === null || v === '' || v === 0 && !['gold_coin', 'insurance_slots', 'stamina', 'carry_weight', 'decontamination', 'diving_center'].includes(k)) continue;
+      if (v === undefined || v === null || v === '' || v === 0 && !['gold_coin', 'total_assets', 'insurance_slots', 'stamina', 'carry_weight', 'decontamination', 'diving_center'].includes(k)) continue;
       if (Array.isArray(v)) { if (v.length) info[k] = v.join(','); continue; }
       if (typeof v === 'object') continue;
       info[k] = v;
@@ -1403,7 +1403,7 @@ function createStore(rootDir) {
     const digits = (v) => String(v == null ? '' : v).replace(/[^\d]/g, '');
     const gold = info.gold_coin != null && String(info.gold_coin).trim() !== '' ? String(info.gold_coin).trim() : '0';
     let flow = '';
-    for (const k of ['flow_coin', 'flow', 'liquid_coin', 'coin_flow', 'flowable_coin', 'liquid', 'flow_money']) {
+    for (const k of ['total_assets', 'flow_coin', 'flow', 'liquid_coin', 'coin_flow', 'flowable_coin', 'liquid', 'flow_money']) {
       if (info[k] != null && String(info[k]).trim() !== '') { flow = String(info[k]).trim(); break; }
     }
     const trio = digits(info.insurance_slots) + digits(info.stamina) + digits(info.carry_weight);

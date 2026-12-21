@@ -126,12 +126,10 @@
       '#' + CARD_ID + ' .dl-ar-warn{color:#c9782f;}',
       '#' + CARD_ID + ' .dl-ar-err{color:#d9534f;font-weight:600;}',
       '#' + CARD_ID + ' .dl-ar-sub{margin-top:6px;padding-top:6px;border-top:1px dashed #f0d5e3;color:#8d7483;font-weight:500;}',
-      '@media (max-width:768px){#' + CARD_ID + '.dl-ar-card{padding:15px 14px 14px;border-radius:14px;margin-bottom:14px;}#' + CARD_ID + ' .dl-ar-title{font-size:17px;}#' + CARD_ID + ' .dl-ar-icon{width:22px;height:22px;}#' + CARD_ID + ' .dl-ar-textarea{min-height:96px;font-size:13px;padding:10px 12px;}#' + CARD_ID + ' .dl-ar-btn{height:42px;font-size:14px;}#' + CARD_ID + ' .dl-ar-actions{gap:10px;}}',
-      '.dl-liq-field .el-input__clear{display:none!important;}',
-      '.dl-liq-field .dl-liq-tip{margin-top:10px;padding:9px 11px;border:1px solid #f8e3c4;border-radius:10px;background:#fff9ec;color:#8a6d3b;font-size:12px;line-height:1.65;box-sizing:border-box;}',
-      '.dl-liq-field .dl-liq-tip-title{font-weight:700;color:#d48806;margin-bottom:2px;}',
-      '.dl-liq-field .dl-liq-tip-text{color:#8a6d3b;}',
-      '@media (max-width:768px){.dl-liq-field .dl-liq-tip{padding:8px 10px;font-size:11px;}}'
+      '@media (min-width:769px){.publish-idle-page .form-grid--account>.field.dl-total-assets-field{grid-column:span 6;}}',
+      '.dl-total-assets-tip{margin-top:10px;padding:9px 11px;border:1px solid #f8e3c4;border-radius:10px;background:#fff9ec;color:#8a6d3b;font-size:12px;line-height:1.65;box-sizing:border-box;}',
+      '.dl-total-assets-tip-title{font-weight:700;color:#d48806;margin-bottom:2px;}',
+      '@media (max-width:768px){#' + CARD_ID + '.dl-ar-card{padding:15px 14px 14px;border-radius:14px;margin-bottom:14px;}#' + CARD_ID + ' .dl-ar-title{font-size:17px;}#' + CARD_ID + ' .dl-ar-icon{width:22px;height:22px;}#' + CARD_ID + ' .dl-ar-textarea{min-height:96px;font-size:13px;padding:10px 12px;}#' + CARD_ID + ' .dl-ar-btn{height:42px;font-size:14px;}#' + CARD_ID + ' .dl-ar-actions{gap:10px;}}'
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -182,11 +180,25 @@
     if (c && getRoot() && getRoot().contains(c)) return c;
     return null;
   }
+  function markTotalAssetsField() {
+    var root = getRoot();
+    if (!root) return;
+    var el = root.querySelector('[data-publish-field="total_assets"]');
+    if (!el) return;
+    var wrap = el.closest ? el.closest('.field') : null;
+    if (wrap && !wrap.classList.contains('dl-total-assets-field')) wrap.classList.add('dl-total-assets-field');
+    if (!el.querySelector('.dl-total-assets-tip')) {
+      var tip = document.createElement('div');
+      tip.className = 'dl-total-assets-tip';
+      tip.innerHTML = '<div class="dl-total-assets-tip-title">流动资产总数说明</div><div>填写仓库全部流动资产总数（单位 M，1M=100万，1亿=100M），仅独立填写，不影响纯币和估价。</div>';
+      el.appendChild(tip);
+    }
+  }
   function tryInject() {
     var root = getRoot();
     if (!root) return;
     if (getCard()) {
-      ensureLiquidField();
+      markTotalAssetsField();
       return;
     }
     var old = document.getElementById(CARD_ID);
@@ -201,13 +213,10 @@
         }
       }
     }
-    if (!anchor || !anchor.parentNode) {
-      ensureLiquidField();
-      return;
-    }
+    if (!anchor || !anchor.parentNode) return;
     var card = buildCard();
     anchor.parentNode.insertBefore(card, anchor);
-    ensureLiquidField();
+    markTotalAssetsField();
   }
 
   /* ---------------- 字段定位与写入 ---------------- */
@@ -636,15 +645,24 @@
     var skinManualOnly = false;
     var warn = '';
 
-    // 纯币 / 流动资产 / 流动资产总数
-    var coinRaw = getMapVal(map, ['纯币', '流动资产总数', '流动资产', '流动资产合计', '总流动资产']);
+    // 纯币（独立字段）
+    var coinRaw = getMapVal(map, ['纯币']);
     if (coinRaw !== '') {
       var coinM = parseCoinToM(coinRaw);
       if (setInputByKey('gold_coin', ['纯币'], coinM)) {
         filled.push('纯币 ' + coinM + 'M');
         touchKey('gold_coin', ['纯币'], 'input');
-        ensureLiquidField();
-        setLiquidValue(coinM);
+      }
+    }
+    // 流动资产总数（独立字段，不同步纯币、不参与估价）
+    var totalRaw = getMapVal(map, ['流动资产总数', '流动资产', '流动资产合计', '总流动资产']);
+    if (totalRaw !== '') {
+      var totalM = parseCoinToM(totalRaw);
+      if (setInputByKey('total_assets', ['流动资产总数'], totalM)) {
+        filled.push('流动资产总数 ' + totalM + 'M');
+        touchKey('total_assets', ['流动资产总数'], 'input');
+      } else {
+        extras.push(['流动资产总数', totalRaw]);
       }
     }
     var flowRaw = getMapVal(map, ['出流动还是纯币']);
@@ -826,8 +844,6 @@
         }
       }
     });
-    ensureLiquidField();
-    setLiquidValue('');
   }
 
   function startRetry() {

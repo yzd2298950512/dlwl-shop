@@ -1386,11 +1386,28 @@ function createShopApi(store, rootDir, imHub) {
       return ok(applyEvalConsumption(Array.isArray(cached) ? cached : PACKAGE_CONSUMPTION_FIELDS));
     }
     if (p === '/xilumarket.form/data' && method === 'GET') {
+      const withTotalAssets = (arr) => {
+        const list = Array.isArray(arr) ? arr.slice() : [];
+        const totalField = {
+          key: 'total_assets', name: '流动资产总数', type: 'number', options: [],
+          remark: '填写仓库全部流动资产总数（单位 M，1M=100万，1亿=100M），仅独立填写，不影响纯币和估价。',
+          required: false, filterable: false, min: 0, max: 99999, placeholder: '请输入'
+        };
+        const ti = list.findIndex((f) => f && f.key === 'total_assets');
+        if (ti >= 0) {
+          list[ti] = Object.assign({}, list[ti], totalField);
+        } else {
+          const gi = list.findIndex((f) => f && f.key === 'gold_coin');
+          list.splice(gi >= 0 ? gi + 1 : 0, 0, totalField);
+        }
+        return list;
+      };
       const cached = readCachedGet('/xilumarket.form/data');
       if (Array.isArray(cached)) {
-        return ok(cached.map((f) => (f && EVAL_REMARK_OVERRIDE[f.key]) ? Object.assign({}, f, { remark: EVAL_REMARK_OVERRIDE[f.key] }) : f));
+        const list = cached.map((f) => (f && EVAL_REMARK_OVERRIDE[f.key]) ? Object.assign({}, f, { remark: EVAL_REMARK_OVERRIDE[f.key] }) : f);
+        return ok(withTotalAssets(list));
       }
-      return ok([
+      return ok(withTotalAssets([
         { key: 'gold_coin', name: '纯币', type: 'number', options: [], remark: '纯币备注单位为M（1m=100w）', required: true, filterable: true, min: 20, max: 2099 },
         { key: 'secret_kd', name: '绝密KD', type: 'number', options: [], remark: '请输入绝密模式KD值', required: true, filterable: true, min: 0, step: 0.01 },
         { key: 'rank', name: '段位', type: 'select', options: ['青铜', '白银', '黄金', '铂金', '钻石', '黑鹰', '巅峰'].map((x) => ({ value: x, key: x })), remark: '', required: true },
@@ -1398,7 +1415,7 @@ function createShopApi(store, rootDir, imHub) {
         { key: 'insurance_slots', name: '保险格数', type: 'select', options: ['4', '6', '9'].map((x) => ({ value: x, key: x })), remark: '', required: true, filterable: true },
         { key: 'stamina', name: '体力', type: 'select', options: ['1', '2', '3', '4', '5', '6', '7'].map((x) => ({ value: x, key: x })), remark: '', required: true, filterable: true },
         { key: 'carry_weight', name: '负重', type: 'select', options: ['1', '2', '3', '4', '5', '6', '7'].map((x) => ({ value: x, key: x })), remark: '', required: true, filterable: true }
-      ]);
+      ]));
     }
     if (p === '/xilumarket.form/costconsumption' && method === 'POST') {
       const r = packageCost(b);
