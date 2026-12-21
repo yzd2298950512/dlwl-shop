@@ -1,0 +1,29 @@
+[Unit]
+Description=Donglai Network shop site
+After=network.target
+
+[Service]
+Type=simple
+User=dlwl-app
+Group=dlwl-app
+WorkingDirectory=/opt/dlwl-shop
+ExecStart=/usr/bin/node /opt/dlwl-shop/server.js --no-open
+Environment=OFFLINE_PORT=18901
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=/opt/dlwl-shop
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1 @@
+import{s as n,v as r,x as h}from"./index-DC0zbgYI.js";import{o as u}from"./on-popup-reopen-CNINEaZG.js";import{v as f,af as s,j as m,q as p}from"./index-uh5BNshL.js";const d=(i,a)=>{const o=p(),t=()=>{o.value=n(i).height};return f(()=>{if(s(t),a)for(let e=1;e<=3;e++)setTimeout(t,100*e)}),u(()=>s(t)),m([r,h],t),o};export{d as u};

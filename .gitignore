@@ -1,0 +1,12 @@
+# 运行数据与日志（不纳入版本管理，回滚不会覆盖）
+data/
+oss/
+oss_lease123/
+node_modules/
+api_cache/
+img_backup_webp/
+admin_data.json
+admin_data.json.bak
+offline-server.log
+*.log
+.uploads/

@@ -1,0 +1,1 @@
+const d="mdd-product-detail-refresh",o=async(e,n)=>{const t=Number(n)||0;if(t<=0)return;const a=`/detail/${t}`;if(e.currentRoute.value.path===a){window.dispatchEvent(new CustomEvent(d,{detail:{productId:t}}));return}await e.push(a)};export{d as P,o};

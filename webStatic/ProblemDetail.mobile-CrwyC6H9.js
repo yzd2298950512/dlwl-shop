@@ -1,0 +1,8 @@
+async function companyArticle(id,original){
+  if(id!==4)return original();
+  const meta=await fetch('/api/xilumarket.offline/site_meta',{cache:'no-store'}).then(r=>r.json()).catch(()=>null);
+  const img=localStorage.getItem('dl.pendingCompanyImage')??meta?.data?.footer?.companyImage;
+  if(!/^\/admin-uploads\/[\w-]+\.(?:png|jpe?g|gif|webp)$/i.test(img||''))return original();
+  return {code:1,data:{name:'公司资质',content:'<img alt="公司资质" style="display:block;width:100%;height:auto" src="'+img+'">'}};
+}
+import{_ as v,v as p,o as l,a as r,k as c,z as f,t as b,E as g,as as h,q as D,aa as x,d as H,e as M,G as k}from"./index-uh5BNshL.js";const y={class:"problem-detail-page"},E={class:"content-wrap"},N={class:"card"},w={class:"title"},B=["innerHTML"],L={__name:"ProblemDetail.mobile",setup(T){const i=k("core"),d=M(),s=D(!1),n=x({name:"",content:""}),_=t=>{const a=document.createElement("textarea");return a.innerHTML=String(t||""),a.value},m=H(()=>_(n.content)),u=async()=>{var a,o;const t=Number(d.params.id);if(!(!Number.isFinite(t)||t<=0)&&i){s.value=!0;try{const e=await companyArticle(t,()=>i.post("/xilumarket.article/detail",{article_id:t}));if(Number(e==null?void 0:e.code)!==1){g.error((e==null?void 0:e.msg)||"查询失败");return}n.name=((a=e==null?void 0:e.data)==null?void 0:a.name)||"",n.content=((o=e==null?void 0:e.data)==null?void 0:o.content)||""}finally{s.value=!1}}};return p(()=>{u()}),(t,a)=>{const o=h("loading");return l(),r("div",y,[c("div",E,[f((l(),r("div",N,[c("div",w,b(n.name),1),c("div",{class:"content",innerHTML:m.value},null,8,B)])),[[o,s.value]])])])}}},S=v(L,[["__scopeId","data-v-8cb5c0be"]]);export{S as default};
