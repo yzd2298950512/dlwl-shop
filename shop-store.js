@@ -281,6 +281,18 @@ function createStore(rootDir) {
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER DEFAULT 0, inviter_id INTEGER DEFAULT 0, path TEXT DEFAULT '',
       ip TEXT DEFAULT '', created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS media_images (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL DEFAULT 'account',
+      filename TEXT NOT NULL DEFAULT '',
+      mime TEXT NOT NULL DEFAULT 'image/png',
+      size INTEGER NOT NULL DEFAULT 0,
+      data TEXT NOT NULL DEFAULT '',
+      is_default INTEGER NOT NULL DEFAULT 0,
+      sort INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_media_images_kind ON media_images(kind);
   `);
 
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -319,6 +331,83 @@ function createStore(rootDir) {
     db.exec('BEGIN IMMEDIATE');
     try { const v = work(); db.exec('COMMIT'); return v; }
     catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+
+  /* ---------- 默认图片库（账号发布未上传图片时使用） ---------- */
+  (function seedDefaultAccountImage() {
+    try {
+      if (get("SELECT id FROM media_images WHERE kind='account' LIMIT 1")) return;
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">'
+        + '<rect width="800" height="500" fill="#fff6fa"/>'
+        + '<rect x="24" y="24" width="752" height="452" rx="28" fill="#ffeaf4" stroke="#f2b7d5" stroke-width="3"/>'
+        + '<circle cx="400" cy="180" r="54" fill="#f6c4dc"/>'
+        + '<path d="M322 312c14-52 46-78 78-78s64 26 78 78" fill="#f6c4dc"/>'
+        + '<text x="400" y="392" text-anchor="middle" font-family="Microsoft YaHei,PingFang SC,sans-serif" font-size="34" font-weight="700" fill="#d94f92">东来网络商行</text>'
+        + '<text x="400" y="438" text-anchor="middle" font-family="Microsoft YaHei,PingFang SC,sans-serif" font-size="22" fill="#a57995">系统默认账号图片</text>'
+        + '</svg>';
+      const b64 = Buffer.from(svg, 'utf8').toString('base64');
+      run('INSERT INTO media_images(kind,filename,mime,size,data,is_default,sort,created_at) VALUES(?,?,?,?,?,?,?,?)',
+        'account' , 'default-account.svg', 'image/svg+xml', Buffer.byteLength(svg, 'utf8'), b64, 1, 0, nowStr());
+    } catch (e) {}
+  })();
+  function listMediaImages(kind) {
+    return all('SELECT id,kind,filename,mime,size,is_default,sort,created_at FROM media_images WHERE kind=? ORDER BY sort ASC, id DESC', kind || 'account');
+  }
+  function getMediaImage(id, withData) {
+    const row = get('SELECT * FROM media_images WHERE id=?', Number(id) || 0);
+    if (!row) return null;
+    if (withData) return row;
+    const out = { ...row };
+    delete out.data;
+    return out;
+  }
+  function getDefaultMediaImage(kind) {
+    const k = kind || 'account';
+    return get('SELECT * FROM media_images WHERE kind=? AND is_default=1 ORDER BY id DESC LIMIT 1', k)
+      || get('SELECT * FROM media_images WHERE kind=? ORDER BY id DESC LIMIT 1', k) || null;
+  }
+  function defaultAccountImageUrl() {
+    const row = getDefaultMediaImage('account');
+    return row ? '/default-images/' + row.id : '';
+  }
+  function addMediaImage(entry) {
+    const e = entry || {};
+    const kind = String(e.kind || 'account').trim() || 'account';
+    const filename = String(e.filename || '').trim();
+    const mime = String(e.mime || 'image/png').trim() || 'image/png';
+    const data = String(e.data || '').trim();
+    if (!data) return 0;
+    return tx(() => {
+      const now = nowStr();
+      const cnt = get('SELECT COUNT(*) AS c FROM media_images WHERE kind=?', kind);
+      const wantDefault = e.setDefault === true || !Number(cnt && cnt.c);
+      if (wantDefault) run('UPDATE media_images SET is_default=0 WHERE kind=?', kind);
+      const r = run('INSERT INTO media_images(kind,filename,mime,size,data,is_default,sort,created_at) VALUES(?,?,?,?,?,?,?,?)',
+        kind, filename, mime, Math.floor(data.length * 3 / 4), data, wantDefault ? 1 : 0, 0, now);
+      return Number(r.lastInsertRowid) || 0;
+    });
+  }
+  function setDefaultMediaImage(id, kind) {
+    return tx(() => {
+      const row = get('SELECT * FROM media_images WHERE id=?', Number(id) || 0);
+      if (!row) return { ok: false, msg: '图片不存在' };
+      if (kind && row.kind !== kind) return { ok: false, msg: '图片类型不匹配' };
+      run('UPDATE media_images SET is_default=0 WHERE kind=?', row.kind);
+      run('UPDATE media_images SET is_default=1 WHERE id=?', row.id);
+      return { ok: true, id: row.id };
+    });
+  }
+  function deleteMediaImage(id) {
+    return tx(() => {
+      const row = get('SELECT * FROM media_images WHERE id=?', Number(id) || 0);
+      if (!row) return { ok: false, msg: '图片不存在' };
+      run('DELETE FROM media_images WHERE id=?', row.id);
+      if (Number(row.is_default) === 1) {
+        const next = get('SELECT * FROM media_images WHERE kind=? ORDER BY id DESC LIMIT 1', row.kind);
+        if (next) run('UPDATE media_images SET is_default=1 WHERE id=?', next.id);
+      }
+      return { ok: true, id: row.id };
+    });
   }
 
   function audit(action, target, detail) {
@@ -747,10 +836,34 @@ function createStore(rootDir) {
       if (Number(old.user_id) !== Number(user.id) && !user.is_admin) return { ok: false, msg: '无权编辑该商品' };
       const oldPayload = parsePayload(old);
       const merged = { ...oldPayload, ...b };
-      const price = toCents(merged.salesprice != null ? merged.salesprice : merged.account_price);
+      const moneySrc = (v) => {
+        if (v === undefined || v === null) return null;
+        const s = String(v).trim();
+        if (!s) return null;
+        const n = Number(s.replace(/[^\d.-]/g, ''));
+        return Number.isFinite(n) ? Math.round(n * 100) : null;
+      };
+      const acctCents = moneySrc(merged.account_price);
+      const saleCents = moneySrc(merged.salesprice);
+      const depCents = moneySrc(merged.deposit_price);
+      let price, deposit;
+      if (acctCents !== null && acctCents > 0) {
+        price = acctCents;
+        deposit = depCents !== null ? depCents : (saleCents !== null ? saleCents : 0);
+      } else {
+        price = saleCents !== null ? saleCents : (acctCents !== null ? acctCents : 0);
+        deposit = depCents !== null ? depCents : 0;
+      }
       if (price <= 0) return { ok: false, msg: '请填写正确的租金' };
-      const deposit = toCents(merged.deposit_price);
-      const images = typeof merged.images === 'string' ? merged.images : (Array.isArray(merged.images) ? merged.images.join(',') : old.images);
+      deposit = Math.max(0, deposit);
+      const crRaw = merged.coin_rate === undefined || merged.coin_rate === null ? '' : String(merged.coin_rate).trim();
+      if (crRaw !== '') {
+        const cr = Number(crRaw);
+        if (!Number.isFinite(cr) || cr < 35 || cr > 55) return { ok: false, msg: '纯币比例需在35-55之间' };
+      }
+      let images = typeof merged.images === 'string' ? merged.images.trim() : (Array.isArray(merged.images) ? merged.images.filter(Boolean).join(',') : '');
+      if (!images) images = old.images || defaultAccountImageUrl();
+      const normalized = { ...merged, salesprice: yuan(price), account_price: yuan(price), deposit_price: yuan(deposit), images };
       const account = pickCredential(merged, ['game_account', 'account', 'login_account', 'account_name', 'zhanghao']) || old.account;
       const password = pickCredential(merged, ['game_password', 'password', 'login_password', 'account_password', 'mima']) || old.password;
       const hours = parseHours(merged, old.rental_period_text);
@@ -758,14 +871,38 @@ function createStore(rootDir) {
       run('UPDATE products SET name=?,category_id=?,price_cents=?,deposit_cents=?,rental_hours=?,rental_period_text=?,login_method=?,images=?,payload=?,account=?,password=?,status=?,updated_at=?,admin_remark=?,publish_no=? WHERE id=?',
         buildProductName({ ...merged, name: merged.name || old.name }, old.id), String(merged.category_id != null ? merged.category_id : old.category_id), price, deposit, hours,
         String(merged.rental_period != null ? merged.rental_period : (old.rental_period_text || '')), String(merged.login_method || old.login_method || ''),
-        String(images || ''), JSON.stringify(merged), account, password, 'pending', now, '', pubNo, old.id);
+        String(images || ''), JSON.stringify(normalized), account, password, 'pending', now, '', pubNo, old.id);
       audit('编辑发布账号', (merged.name || old.name) + '（ID ' + old.id + '）', '已提交，等待重新审核');
       return { ok: true, id: old.id, publish_no: pubNo };
     }
-    const price = toCents(b.salesprice != null ? b.salesprice : b.account_price);
+    const moneySrc = (v) => {
+      if (v === undefined || v === null) return null;
+      const s = String(v).trim();
+      if (!s) return null;
+      const n = Number(s.replace(/[^\d.-]/g, ''));
+      return Number.isFinite(n) ? Math.round(n * 100) : null;
+    };
+    const acctCents = moneySrc(b.account_price);
+    const saleCents = moneySrc(b.salesprice);
+    const depCents = moneySrc(b.deposit_price);
+    let price, deposit;
+    if (acctCents !== null && acctCents > 0) {
+      price = acctCents;
+      deposit = depCents !== null ? depCents : (saleCents !== null ? saleCents : 0);
+    } else {
+      price = saleCents !== null ? saleCents : (acctCents !== null ? acctCents : 0);
+      deposit = depCents !== null ? depCents : 0;
+    }
     if (price <= 0) return { ok: false, msg: '请填写正确的租金（元/租期）' };
-    const deposit = toCents(b.deposit_price);
-    const images = typeof b.images === 'string' ? b.images : (Array.isArray(b.images) ? b.images.join(',') : '');
+    deposit = Math.max(0, deposit);
+    const crRaw = b.coin_rate === undefined || b.coin_rate === null ? '' : String(b.coin_rate).trim();
+    if (crRaw !== '') {
+      const cr = Number(crRaw);
+      if (!Number.isFinite(cr) || cr < 35 || cr > 55) return { ok: false, msg: '纯币比例需在35-55之间' };
+    }
+    let images = typeof b.images === 'string' ? b.images.trim() : (Array.isArray(b.images) ? b.images.filter(Boolean).join(',') : '');
+    if (!images) images = defaultAccountImageUrl();
+    const normalized = { ...b, salesprice: yuan(price), account_price: yuan(price), deposit_price: yuan(deposit), images };
     const account = pickCredential(b, ['game_account', 'account', 'login_account', 'account_name', 'zhanghao']);
     const password = pickCredential(b, ['game_password', 'password', 'login_password', 'account_password', 'mima']);
     const hours = parseHours(b, b.rental_period);
@@ -775,7 +912,7 @@ function createStore(rootDir) {
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       user.id, name, String(b.game || '三角洲行动'), String(b.category_id || ''), 1, price, deposit, hours,
       String(b.rental_period != null ? b.rental_period : ''), String(b.login_method || ''), String(images || ''),
-      JSON.stringify(b), pubNo, account, password, 'pending', now, now, now);
+      JSON.stringify(normalized), pubNo, account, password, 'pending', now, now, now);
     const id = Number(r.lastInsertRowid);
     if (user.role === '普通用户') run("UPDATE users SET role='出租方' WHERE id=? AND role='普通用户'", user.id);
     audit('发布出租账号', name + '（ID ' + id + '，编号 ' + pubNo + '）', '租金 ¥' + yuan(price) + '/租期，押金 ¥' + yuan(deposit) + '，等待审核');
@@ -1591,6 +1728,7 @@ function createStore(rootDir) {
     exportOrdersText, orderExportLine,
     isRealnameVerified, maskIdcard, myAuthData, userProfileData, markRealnameVerified, idcardUsedByOther,
     saveProduct, listActiveProducts, getProductById, toProduct, parsePayload, cleanInfo, parseHours, myProducts, favCount, isFav,
+    listMediaImages, getMediaImage, getDefaultMediaImage, defaultAccountImageUrl, addMediaImage, setDefaultMediaImage, deleteMediaImage,
     getProductListingFee, payProductListing, ensureListingFeeRow,
     orderPreview, createOrder, payOrder, confirmManualPay, cancelOrder, completeOrder, refundOrder, orderDetail, listOrders, refreshOrderStates,
     walletLogs, engagementOf, safeParse,

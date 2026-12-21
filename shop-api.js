@@ -20,7 +20,10 @@ function calcAutoPrice(b) {
   const money = (n) => round2(n).toFixed(2);
   const fmtRate = (n) => String(round2(n));
   const goldCoin = Math.max(0, num(body.gold_coin));
-  const BASE_RATE = EVAL_BASE_RATE; // 基础比例：1 元 = 35 万哈夫币（1m = 100 万，约 2.86 元；1 亿 = 285.71 元）
+  // 纯币比例：用户可自行填写 35-55（1 元 = N 万哈夫币），未填写或超出范围时回退到默认 35
+  const rateRaw = String(body.coin_rate == null ? '' : body.coin_rate).trim();
+  const rateNum = Number(rateRaw);
+  const BASE_RATE = (rateRaw !== '' && Number.isFinite(rateNum) && rateNum >= 35 && rateNum <= 55) ? rateNum : EVAL_BASE_RATE;
 
   // 皮肤加成：按照《三角洲账号评估 0.2》，12 款皮肤每款固定 +5 元
   const skinNames = [];
@@ -87,13 +90,14 @@ function calcAutoPrice(b) {
     base_price: money(basePrice),
     coin_price: money(price),
     base_rate: fmtRate(BASE_RATE),
+    coin_rate: fmtRate(BASE_RATE),
     rate: fmtRate(rate),
     sate,
     consumption_price: money(consumption),
     account_service_fee: money(serviceFee),
     account_service_fee_rate: feeRate,
     amount_received: money(received),
-    listing_channel: isAssured ? '安心区' : '普通区',
+    listing_channel: isAssured ? '安心上架' : '普通区',
     skin_weight: skinWeight,
     skin_bonus: money(skinBonus),
     skin_names: skinNames
@@ -1386,22 +1390,51 @@ function createShopApi(store, rootDir, imHub) {
       return ok(applyEvalConsumption(Array.isArray(cached) ? cached : PACKAGE_CONSUMPTION_FIELDS));
     }
     if (p === '/xilumarket.form/data' && method === 'GET') {
-      const withTotalAssets = (arr) => {
-        const list = Array.isArray(arr) ? arr.slice() : [];
+      const applyPublishOverrides = (arr) => {
+        let list = Array.isArray(arr) ? arr.slice() : [];
+        // 删除：下赛季是否续6格、折扣区、指定买家
+        list = list.filter((f) => f && !['renew_six_slots', 'discount_type', 'custom_discount', 'designated_buyer_uid'].includes(f.key));
+        // 账号图片：改为选填（不上传时系统自动使用默认图片）
+        list = list.map((f) => {
+          if (f.key === 'imgs') return Object.assign({}, f, { required: false, remark: '选填：仓库/额外/皮肤/封禁图片均支持多张上传，不上传时系统自动使用默认图片' });
+          if (f.key === 'notes') return Object.assign({}, f, { required: false, remark: '选填：打手不可使用的物品，仓库不允许动的物品请仔细说明' });
+          if (f.key === 'deposit_price') return Object.assign({}, f, { remark: '若您账号内的收藏品、消耗品、皮肤较多，请你根据账号价值设定足额押金！若租客发生违规行为，将会根据平台规则以及实际情况扣除其全部押金或部分押金对您进行补偿，若您押金过低则可能无法覆盖潜在风险。此商业风险由您自行权衡与承担。安心上架押金最低500元' });
+          if (f.key === 'listing_channel') {
+            return Object.assign({}, f, {
+              name: '上架说明', required: true, default: '安心上架',
+              options: [{ value: '安心上架', key: '安心上架', remark: '十年封禁 洗号赔付租金+押金，仅本商行认证打手可租赁' }],
+              remark: ['十年封禁 洗号赔付租金+押金，仅本商行认证打手可租赁']
+            });
+          }
+          return f;
+        });
+        // 纯币比例：用户自行填写（35-55），供核心信息中的输入框与自动估价使用
+        const rateField = {
+          key: 'coin_rate', name: '纯币比例', type: 'number', options: [],
+          remark: '填写范围35-55（1元=填写数值万哈夫币），到手金额按填写比例自动计算',
+          required: true, filterable: false, default: '35', min: 35, max: 55, placeholder: '35-55'
+        };
+        const ri = list.findIndex((f) => f && f.key === 'coin_rate');
+        if (ri >= 0) list[ri] = Object.assign({}, list[ri], rateField);
+        else {
+          const gi = list.findIndex((f) => f && f.key === 'gold_coin');
+          list.splice(gi >= 0 ? gi + 1 : 0, 0, rateField);
+        }
+        // 流动资产总数（独立字段，不影响纯币和估价）
         const totalField = {
           key: 'total_assets', name: '流动资产总数', type: 'number', options: [],
           remark: '填写仓库全部流动资产总数（单位 M，1M=100万，1亿=100M），仅独立填写，不影响纯币和估价。',
           required: false, filterable: false, min: 0, max: 99999, placeholder: '请输入'
         };
         const ti = list.findIndex((f) => f && f.key === 'total_assets');
-        if (ti >= 0) {
-          list[ti] = Object.assign({}, list[ti], totalField);
-        } else {
+        if (ti >= 0) list[ti] = Object.assign({}, list[ti], totalField);
+        else {
           const gi = list.findIndex((f) => f && f.key === 'gold_coin');
           list.splice(gi >= 0 ? gi + 1 : 0, 0, totalField);
         }
         return list;
       };
+      const withTotalAssets = applyPublishOverrides;
       const cached = readCachedGet('/xilumarket.form/data');
       if (Array.isArray(cached)) {
         const list = cached.map((f) => (f && EVAL_REMARK_OVERRIDE[f.key]) ? Object.assign({}, f, { remark: EVAL_REMARK_OVERRIDE[f.key] }) : f);

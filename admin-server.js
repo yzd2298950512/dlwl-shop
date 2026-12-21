@@ -1013,6 +1013,48 @@ function createAdminServer(rootDir, store, imHub) {
     }
 
     // 图片上传（Base64 -> 本地文件）
+    // 默认图片管理（账号发布未上传图片时使用，图片数据保存在数据库 media_images 表）
+    if (p === '/default-images' && method === 'GET') {
+      const list = store.listMediaImages('account').map((x) => Object.assign({}, x, { url: '/default-images/' + x.id }));
+      const def = store.getDefaultMediaImage('account');
+      ok(res, { list, default_id: def ? def.id : 0 });
+      return true;
+    }
+    if (p === '/default-images' && method === 'POST') {
+      const b = await readBody(req);
+      const dataUrl = String(b.dataUrl || '');
+      const mm = dataUrl.match(/^data:image\/(png|jpe?g|webp|gif);base64,([\s\S]+)$/i);
+      if (!mm) { fail(res, '仅支持 PNG / JPG / WebP / GIF 图片'); return true; }
+      const ext = mm[1].toLowerCase() === 'jpeg' ? 'jpg' : mm[1].toLowerCase();
+      const mime = 'image/' + (mm[1].toLowerCase() === 'jpg' ? 'jpeg' : mm[1].toLowerCase());
+      const b64 = mm[2].replace(/\s+/g, '');
+      const buf = Buffer.from(b64, 'base64');
+      if (!buf.length) { fail(res, '图片内容为空'); return true; }
+      if (buf.length > 8 * 1024 * 1024) { fail(res, '图片不能超过 8MB'); return true; }
+      const filename = String(b.filename || ('default-account.' + ext)).trim().slice(0, 120) || ('default-account.' + ext);
+      const id = store.addMediaImage({ kind: 'account', filename, mime, data: b64, setDefault: b.setDefault !== false });
+      if (!id) { fail(res, '保存默认图片失败'); return true; }
+      store.audit('上传默认图片', filename + '（ID ' + id + '）', '保存到数据库 media_images');
+      ok(res, { id, url: '/default-images/' + id, filename, mime, size: buf.length });
+      return true;
+    }
+    let dim = p.match(/^\/default-images\/(\d+)\/default$/);
+    if (dim && method === 'POST') {
+      const r = store.setDefaultMediaImage(Number(dim[1]), 'account');
+      if (!r.ok) { fail(res, r.msg); return true; }
+      store.audit('设置默认图片', '图片 ID ' + Number(dim[1]), '账号默认图片');
+      ok(res, { id: r.id });
+      return true;
+    }
+    dim = p.match(/^\/default-images\/(\d+)$/);
+    if (dim && method === 'DELETE') {
+      const r = store.deleteMediaImage(Number(dim[1]));
+      if (!r.ok) { fail(res, r.msg); return true; }
+      store.audit('删除默认图片', '图片 ID ' + Number(dim[1]), '账号默认图片');
+      ok(res, { id: r.id });
+      return true;
+    }
+
     if (p === '/upload' && method === 'POST') {
       const b = await readBody(req);
       const dataUrl = String(b.dataUrl || '');

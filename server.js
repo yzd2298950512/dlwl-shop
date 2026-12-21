@@ -921,6 +921,25 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, { code: 0, msg: 'method not allowed', data: null });
   }
 
+  if (pathname === '/default-images/current' && req.method === 'GET') {
+    const def = store.getDefaultMediaImage('account');
+    if (!def) { res.writeHead(404); return res.end('Not Found'); }
+    res.writeHead(302, { Location: '/default-images/' + def.id, 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  if (pathname.startsWith('/default-images/') && req.method === 'GET') {
+    const id = Number((pathname.split('/')[2] || '').replace(/[^\d]/g, '')) || 0;
+    const img = id ? store.getMediaImage(id, true) : null;
+    if (!img || !img.data) { res.writeHead(404); return res.end('Not Found'); }
+    const buf = Buffer.from(img.data, 'base64');
+    res.writeHead(200, {
+      'Content-Type': img.mime || 'image/png',
+      'Content-Length': buf.length,
+      'Cache-Control': 'public, max-age=86400',
+    });
+    return res.end(buf);
+  }
+
   if (pathname === '/api' || pathname.startsWith('/api/')) {
     return handleApi(req, res, pathname, search);
   }
