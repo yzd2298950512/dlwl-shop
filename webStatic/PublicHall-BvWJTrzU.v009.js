@@ -1,0 +1,1 @@
+import{v as a,o as t,a as o,f as s}from"./index-uh5BNshL.v009.js";const u=Object.assign({name:"PublicHall"},{__name:"PublicHall",setup(c){const e=s();return a(()=>e.replace("/list")),(r,l)=>(t(),o("div"))}});export{u as default};
