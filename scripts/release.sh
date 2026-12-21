@@ -61,6 +61,7 @@ tar --exclude='./data' --exclude='./oss' --exclude='./oss_lease123' --exclude='.
 cp /etc/nginx/sites-available/dlwl.zlczg.com "$REL/nginx-$VERSION.conf"
 
 # 4. 推送到 GitHub（需在环境变量 GH_TOKEN 中传入 token）
+cd "$REPO"
 if [ -n "${GH_TOKEN:-}" ]; then
   B64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
   git -c http.extraheader="Authorization: Basic $B64" push "https://github.com/$OWNER/$RNAME.git" HEAD:main --tags
