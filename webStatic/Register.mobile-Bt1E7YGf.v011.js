@@ -1,0 +1,1 @@
+import{v as r,o,a as s,f as a,e as c}from"./index-uh5BNshL.v011.js";const n={class:"register-redirect-page"},l={__name:"Register.mobile",setup(u){const e=c(),t=a();return r(()=>{t.replace({path:"/login",query:{...e.query,mode:"register"}})}),(i,_)=>(o(),s("div",n))}};export{l as default};
