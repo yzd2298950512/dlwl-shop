@@ -124,6 +124,275 @@ function createShopApi(store, rootDir, imHub) {
     const u = new URL(apiPath, 'http://local.invalid');
     return u.searchParams;
   }
+  const db = store.db;
+  const q1 = (sql, ...args) => store.raw.get(sql, ...args);
+  const qa = (sql, ...args) => store.raw.all(sql, ...args);
+  const qr = (sql, ...args) => store.raw.run(sql, ...args);
+  function pageArgs(q, defPer) {
+    const page = Math.max(1, Number(q.get('page') || q.get('current_page') || 1) || 1);
+    const per = Math.min(100, Math.max(1, Number(q.get('pagesize') || q.get('pageSize') || q.get('per_page') || defPer || 10) || (defPer || 10)));
+    return { page, per, offset: (page - 1) * per };
+  }
+  function pageData(rows, total, page, per) {
+    return ok({ total: Number(total) || 0, per_page: per, current_page: page, last_page: Math.ceil((Number(total) || 0) / per), data: rows });
+  }
+  function rawPage(rows, total, page, per) {
+    return { total: Number(total) || 0, per_page: per, current_page: page, last_page: Math.max(1, Math.ceil((Number(total) || 0) / per)), rows: rows, data: rows };
+  }
+  /* 仅读取旧缓存中的静态配置内容（协议、公告、表单等），不读取商品/用户等业务快照 */
+  function readCachedGet(urlStr) {
+    try {
+      const u = new URL(urlStr, 'http://local.invalid');
+      const params = [...u.searchParams.entries()].sort((a, b) => (a[0] + '=' + a[1]).localeCompare(b[0] + '=' + b[1]));
+      const qs = params.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+      const key = u.pathname + (qs ? '?' + qs : '');
+      const hash = crypto.createHash('sha1').update(key).digest('hex');
+      const file = require('node:path').join(rootDir, 'api_cache', hash + '.json');
+      if (!require('node:fs').existsSync(file)) return null;
+      const parsed = JSON.parse(require('node:fs').readFileSync(file, 'utf8'));
+      return parsed && Number(parsed.code) === 1 ? parsed.data : null;
+    } catch (e) { return null; }
+  }
+  function userCard(u) {
+    if (!u) return null;
+    return {
+      id: u.id, user_id: u.id, nickname: u.nickname || ('用户' + String(u.mobile || '').slice(-4)),
+      avatar: u.avatar || '', bio: u.bio || '', mobile: String(u.mobile || '').replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2'),
+      display_uid: String(u.display_uid || (10000 + Number(u.id))), is_vip: (u.vip_level || 0) > 0 ? 1 : 0,
+      vip_level: u.vip_level || 0, createtime: Math.floor(new Date(String(u.created_at || '').replace(/-/g, '/')).getTime() / 1000) || 0,
+      createtime_text: u.created_at || ''
+    };
+  }
+  function followStats(uid, viewerId) {
+    const fans = q1('SELECT COUNT(*) AS c FROM user_follows WHERE target_user_id=?', uid);
+    const focus = q1('SELECT COUNT(*) AS c FROM user_follows WHERE user_id=?', uid);
+    const isFocus = viewerId ? q1('SELECT 1 AS x FROM user_follows WHERE user_id=? AND target_user_id=?', viewerId, uid) : null;
+    return { fans_count: Number(fans && fans.c) || 0, focus_count: Number(focus && focus.c) || 0, is_focus_count: isFocus ? 1 : 0 };
+  }
+  const CONSUMPTION_FIELDS = [
+    { key: 'awm', name: 'AWM', type: 'number', price: '0.7', unit: '发', remark: 'AWM子弹数量', default: 0 },
+    { key: 'six_head', name: '6头（满耐）', type: 'number', price: '1.5', unit: '个', remark: '请输入数字', default: 0 },
+    { key: 'six_armor', name: '6甲（满耐）', type: 'number', price: '2.5', unit: '个', remark: '请输入数字', default: 0 },
+    { key: 'other_red_egg', name: '红蛋（组）', type: 'number', price: '6', unit: '组', remark: '请输入数字', default: 0 },
+    { key: 'coffee_bean', name: '咖啡豆', type: 'number', price: '2', unit: '个', remark: '请输入数字', default: 0 },
+    { key: 'turtle_pack', name: '乌龟包', type: 'number', price: '1', unit: '个', remark: '请输入数字', default: 0 },
+    { key: 'slot_9_trial_card', name: '3*3体验卡（赛季九格禁止填写）', type: 'number', price: '4', unit: '天', remark: '请输入数字', default: 0 },
+    { key: 'blt', name: '巴雷特子弹', type: 'number', price: '0.4', unit: '发', remark: '请输入数字', default: 0 }
+  ];
+  const PACKAGE_CONSUMPTION_FIELDS = [
+    { key: 'awm', name: 'AWM', price: '', tier_rules: '0-99:0.6;100-199:0.5;200+:0.4', unit: '发', max: '2000', remark_lines: ['100发以下0.6元/发', '100-199发：0.5元/发', '200发以上统一0.4元/发'] },
+    { key: 'six_head', name: '6头', price: '', tier_rules: '0-9:1.2;10+:0.8', unit: '个', max: '2000', remark_lines: ['10个以下1.2元/个', '10个以上统一0.8元/个'] },
+    { key: 'six_armor', name: '6甲', price: '', tier_rules: '0-9:2;10+:1.5', unit: '个', max: '2000', remark_lines: ['10个以下2元/个', '10个以上统一1.5元/个'] },
+    { key: 'other_red_egg', name: '红蛋（组）', price: '3', tier_rules: '', unit: '组', max: '2000', remark_lines: ['统一3元/组'] },
+    { key: 'coffee_bean', name: '咖啡豆', price: '0.3', tier_rules: '', unit: '个', max: '2000', remark_lines: ['统一0.3元/个'] },
+    { key: 'turtle_pack', name: '乌龟包', price: '', tier_rules: '0-9:1;10+:0.5', unit: '个', max: '2000', remark_lines: ['10个以下1元/个', '10个以上统一0.5元/个'] },
+    { key: 'slot_9_trial_card', name: '3*3体验卡', price: '0', tier_rules: '', unit: '天', max: '2000', remark_lines: ['统一0元/天'] },
+    { key: 'blt', name: '巴雷特子弹', price: '0.2', tier_rules: '', unit: '发', max: '2000', remark_lines: ['统一0.2元/发'] }
+  ];
+  function packageCost(body) {
+    const b = body || {};
+    const n = (v) => { const x = Number(String(v == null ? '' : v).replace(/[^\d.-]/g, '')); return Number.isFinite(x) && x > 0 ? x : 0; };
+    const qty = { awm: n(b.awm), six_head: n(b.six_head), six_armor: n(b.six_armor), other_red_egg: n(b.other_red_egg), coffee_bean: n(b.coffee_bean), turtle_pack: n(b.turtle_pack), slot_9_trial_card: n(b.slot_9_trial_card), blt: n(b.blt) };
+    let total = 0;
+    total += qty.awm <= 99 ? qty.awm * 0.6 : qty.awm <= 199 ? qty.awm * 0.5 : qty.awm * 0.4;
+    total += qty.six_head <= 9 ? qty.six_head * 1.2 : qty.six_head * 0.8;
+    total += qty.six_armor <= 9 ? qty.six_armor * 2 : qty.six_armor * 1.5;
+    total += qty.other_red_egg * 3 + qty.coffee_bean * 0.3;
+    total += qty.turtle_pack <= 9 ? qty.turtle_pack * 1 : qty.turtle_pack * 0.5;
+    total += qty.slot_9_trial_card * 0 + qty.blt * 0.2;
+    return { price: (Math.round(total * 100) / 100).toFixed(2), qty };
+  }
+  const FAQ_ARTICLES = [
+    { id: 1, name: '如何发布账号出租？', content: '<p>登录后点击顶部「发布出租」，按页面提示填写账号信息、纯币数量、消耗品与租金，系统会自动为您估价；确认无误后提交发布。发布完成后在「个人中心 - 我发布的」中支付 ¥3 上架费即可完成上架。</p>', tags: '发布,出租', createtime: 1767225600, updatetime: 1767225600 },
+    { id: 2, name: '如何租用账号？', content: '<p>在「租号大厅」或首页选择心仪的账号，进入详情页点击「立即租用」提交订单，订单支付成功后可在「我的租赁」查看账号信息，并按订单指引上号使用。</p>', tags: '租号,下单', createtime: 1767225600, updatetime: 1767225600 },
+    { id: 3, name: '租金与押金如何结算？', content: '<p>订单支付金额由租金与押金组成。租赁完成后，租金按平台规则结算至号主账户；押金在订单正常完结后按规则原路退回或结算。如产生额外消耗品消耗，将按提交的消耗信息结算。</p>', tags: '结算,押金', createtime: 1767225600, updatetime: 1767225600 },
+    { id: 4, name: '公司资质', content: '<p>东来网络商行依法合规经营，平台提供游戏账号租赁撮合、订单管理及在线客服等服务。如需查看营业执照等资质文件或有商务合作需求，请联系平台在线客服。</p>', tags: '资质,公司', createtime: 1767225600, updatetime: 1767225600 },
+    { id: 5, name: '账号无法登录或被顶号怎么办？', content: '<p>请第一时间联系在线客服并保留下单记录。号主应当保证租赁期间账号可正常登录使用，如因号主原因导致无法正常使用，平台将协助核实并按规则处理退款或补偿。</p>', tags: '登录,售后', createtime: 1767225600, updatetime: 1767225600 },
+    { id: 6, name: '提现与到账说明', content: '<p>账户余额中的可提现资金可在「我的钱包」发起提现申请，平台审核后按所选渠道打款；如遇通道维护，客服会及时通知并协助处理。云股东收益可在「云股东中心」转入余额后提现。</p>', tags: '提现,账户', createtime: 1767225600, updatetime: 1767225600 }
+  ];
+  const AGREEMENT_FALLBACK = {
+    user_agreement: { name: '用户服务协议', content: '<h3>一、服务内容</h3><p>东来网络为用户提供游戏账号发布、租赁交易撮合、订单管理及在线客服等服务。用户使用平台服务即视为同意本协议。</p><h3>二、账号与实名</h3><p>用户应使用真实有效的手机号注册并按平台要求完成实名认证，妥善保管账号、密码及验证码，不得出租、出借或转让账号。</p><h3>三、用户行为规范</h3><p>用户不得利用平台从事违法违规行为，不得发布虚假信息、恶意刷单、恶意退款、攻击平台系统或损害其他用户合法权益。</p><h3>四、争议处理</h3><p>发生争议时，双方应友好协商解决；协商不成的，可申请平台客服介入或依法向有管辖权的人民法院提起诉讼。</p>' },
+    privacy_agreement: { name: '隐私政策', content: '<h3>一、信息收集</h3><p>平台仅在提供服务和保障交易安全所必需的范围内收集您的手机号、实名认证信息、订单信息及设备网络信息。</p><h3>二、信息使用</h3><p>收集的信息用于账号登录、交易履约、风控审核、客户服务及依法配合监管，不会用于与平台服务无关的用途。</p><h3>三、信息保护</h3><p>平台采取加密存储、访问控制等措施保护您的个人信息安全，未经授权不会向第三方披露，法律法规另有规定的除外。</p><h3>四、您的权利</h3><p>您有权查询、更正或申请删除您的个人信息，可通过平台在线客服联系我们。</p>' },
+    share_service: { name: '云股东服务协议', content: '<h3>一、服务说明</h3><p>云股东服务是东来网络为推广用户提供的收益分享计划，邀请好友注册并在平台完成交易后，邀请人可按平台公示规则获得相应推广收益。</p><h3>二、收益规则</h3><p>推广收益比例、结算周期及发放方式以平台公示规则为准，平台有权根据运营情况调整并提前公告。</p><h3>三、行为规范</h3><p>严禁通过虚假注册、刷单、作弊等不正当手段获取收益，一经发现平台有权取消违规收益并追究责任。</p><h3>四、其他</h3><p>本协议与平台用户服务协议具有同等效力，未尽事宜以平台公示规则为准。</p>' }
+  };
+  const AGREEMENT_EXTRA = {
+    seller_transaction: { name: '号主（分享方）交易协议', content: `<h3>一、协议主体与适用范围</h3>
+<p>本协议由账号出租方（分享方，以下简称“号主”）与东来网络平台共同订立，适用于号主在本平台发布、出租游戏账号的全部行为。</p>
+<h3>二、号主权利与义务</h3>
+<p>1. 号主应保证对发布的账号拥有合法使用权，如实填写账号等级、装备、库存、租赁价格、押金及登录方式等信息，不得发布虚假、夸大或误导性内容。</p>
+<p>2. 号主应按约定配合承租方完成上号、验号及交接，提供真实有效的登录凭证；租赁期间不得擅自修改密码、顶号、找回账号或干扰承租方正常使用。</p>
+<p>3. 号主应遵守平台交易规则，按照平台公示的结算规则收取租金；因号主原因造成订单无法正常履行的，平台有权取消订单并追究相应责任。</p>
+<p>4. 号主发布账号即表示同意平台对账号信息进行审核，平台有权对违规或存在交易风险的账号进行下架处理。</p>
+<h3>三、违约与争议处理</h3>
+<p>号主违反本协议导致承租方或平台损失的，应依法承担赔偿责任；双方发生争议的，可申请平台客服介入处理，协商不成的可依法向有管辖权的人民法院提起诉讼。</p>` },
+    goods_rule: { name: '发布协议', content: `<h3>一、发布规范</h3>
+<p>发布者应如实填写账号信息，包括游戏名称、账号等级、纯币数量、流动数量、保险体力负重、AWM子弹数量、刀皮及其他装备信息，发布内容须真实、准确、完整。</p>
+<h3>二、禁止发布的内容</h3>
+<p>严禁发布虚假信息、盗号账号、诈骗信息、违法违规内容以及与平台交易无关的信息。</p>
+<h3>三、价格与审核</h3>
+<p>发布者应合理设置租金、押金及租赁期限，平台有权对发布内容进行审核；对不符合平台规范的发布内容，平台有权要求修改或直接下架处理。</p>
+<h3>四、责任承担</h3>
+<p>因发布虚假信息或违反平台规则造成其他用户损失或平台损失的，发布者应承担相应法律责任。</p>` },
+    buyer_transaction: { name: '打手（使用方）交易协议', content: `<h3>一、协议主体与适用范围</h3>
+<p>本协议由账号使用方（打手/承租方，以下简称“承租方”）与东来网络平台共同订立，适用于承租方在本平台租赁、使用游戏账号的全部行为。</p>
+<h3>二、承租方权利与义务</h3>
+<p>1. 承租方应按照订单约定的时间、用途使用账号，爱护账号内角色、装备、道具及资产，不得删号、毁号、恶意消耗资源或私自转移账号财产。</p>
+<p>2. 承租方不得利用租赁账号从事外挂、作弊、诈骗、传播违法信息或其他违反游戏规则及法律法规的行为，不得将账号转租、出借给第三方。</p>
+<p>3. 承租方应妥善保管登录凭证，使用完毕及时下线；因承租方保管不善或违规操作造成账号封禁、被盗或损失的，应承担赔偿责任。</p>
+<p>4. 租赁期满后承租方应按约定及时归还账号，超过约定时间未归还的，平台有权按照订单规则处理。</p>
+<h3>三、免责与争议处理</h3>
+<p>因游戏官方处罚、网络故障等不可归责于平台的原因造成的损失，平台不承担直接责任；如发生纠纷，可向平台客服申请介入协调。</p>` },
+    user_service: { name: '服务协议', content: '<h3>一、服务内容</h3><p>东来网络为用户提供游戏账号发布、租赁交易撮合、订单管理及在线客服等服务。用户使用平台服务即视为同意本协议。</p><h3>二、账号与实名</h3><p>用户应使用真实有效的手机号注册并按平台要求完成实名认证，妥善保管账号、密码及验证码。</p><h3>三、用户行为规范</h3><p>用户不得从事任何违法违规行为，不得发布虚假信息、恶意刷单、恶意退款、攻击平台系统或损害其他用户合法权益。</p><h3>四、隐私与安全</h3><p>平台仅在提供服务和保障交易安全所必需的范围内收集和使用用户信息。</p>' }
+  };
+  function allAgreements() {
+    const cached = readCachedGet('/xilumarket.singlepage/config_page') || {};
+    const out = {};
+    Object.keys(AGREEMENT_FALLBACK).forEach((k) => {
+      const c = cached[k];
+      out[k] = (c && c.content) ? { name: c.name || AGREEMENT_FALLBACK[k].name, content: c.content } : AGREEMENT_FALLBACK[k];
+    });
+    Object.keys(AGREEMENT_EXTRA).forEach((k) => { out[k] = AGREEMENT_EXTRA[k]; });
+    return out;
+  }
+  function noticesFromCache() {
+    const merged = [];
+    const seen = {};
+    for (let p = 1; p <= 4; p++) {
+      const data = readCachedGet('/xilumarket.article/notice?page=' + p + '&pageSize=10');
+      const rows = (data && Array.isArray(data.data)) ? data.data : [];
+      for (const r of rows) { if (r && r.id && !seen[r.id]) { seen[r.id] = 1; merged.push(r); } }
+      if (rows.length < 10) break;
+    }
+    return merged;
+  }
+  const EXPRESS_COMPANIES = [
+    { id: 1, name: '顺丰速运', code: 'SF' }, { id: 2, name: '中通快递', code: 'ZTO' }, { id: 3, name: '圆通速递', code: 'YTO' },
+    { id: 4, name: '韵达快递', code: 'YD' }, { id: 5, name: '申通快递', code: 'STO' }, { id: 6, name: '京东物流', code: 'JD' },
+    { id: 7, name: '邮政EMS', code: 'EMS' }, { id: 8, name: '极兔速递', code: 'JTSD' }
+  ];
+  const BANKS = [
+    { id: 1, name: '中国工商银行', code: 'ICBC' }, { id: 2, name: '中国建设银行', code: 'CCB' }, { id: 3, name: '中国农业银行', code: 'ABC' },
+    { id: 4, name: '中国银行', code: 'BOC' }, { id: 5, name: '招商银行', code: 'CMB' }, { id: 6, name: '交通银行', code: 'BOCOM' },
+    { id: 7, name: '中国邮政储蓄银行', code: 'PSBC' }, { id: 8, name: '平安银行', code: 'PAB' }, { id: 9, name: '浦发银行', code: 'SPDB' },
+    { id: 10, name: '中信银行', code: 'CITIC' }, { id: 11, name: '中国民生银行', code: 'CMBC' }, { id: 12, name: '兴业银行', code: 'CIB' }
+  ];
+  const AFTERSALE_CONFIG = {
+    reason: [
+      { name: '账号与描述不符' }, { name: '账号无法登录' }, { name: '账号被顶号/被找回' }, { name: '号主不配合' },
+      { name: '账号被封禁/处罚' }, { name: '恶意消耗账号资产' }, { name: '其他问题' }
+    ],
+    seller_reason: [
+      { name: '承租方恶意消耗资源' }, { name: '承租方违规开挂导致封号' }, { name: '承租方超时未归还' },
+      { name: '承租方擅自修改账号信息' }, { name: '承租方拒不结算消耗品费用' }, { name: '其他问题' }
+    ]
+  };
+  const DAI_CATEGORIES = [
+    { id: 1, name: '哈夫币代肝', subtitle: '纯币跑刀，安全高效', content: '专业跑手为您代肝哈夫币，纯币按量结算，全程可查进度。', children: [
+      { id: 11, name: '1000万哈夫币', subtitle: '约 5 小时完成' }, { id: 12, name: '2000万哈夫币', subtitle: '约 10 小时完成' }, { id: 13, name: '5000万哈夫币', subtitle: '约 24 小时完成' }
+    ] },
+    { id: 2, name: '赛季任务代练', subtitle: '主线/支线任务全清', content: '日常任务、赛季任务、成就代练，按时交付。', children: [
+      { id: 21, name: '日常任务代清', subtitle: '1 天内完成' }, { id: 22, name: '赛季主线任务', subtitle: '按进度结算' }
+    ] },
+    { id: 3, name: '装备/物资收集', subtitle: '指定装备物资代刷', content: '按需求代刷指定装备与物资，价格透明。', children: [
+      { id: 31, name: '红装收集', subtitle: '按件结算' }, { id: 32, name: '消耗品补给', subtitle: '按需结算' }
+    ] }
+  ];
+  function ensureDaiSeeds() {
+    const c = q1('SELECT COUNT(*) AS c FROM forum_topics');
+    if (!c || !Number(c.c)) {
+      const topics = [
+        ['三角洲行动', '三角洲行动玩家交流与攻略分享'], ['哈夫币交易', '哈夫币行情、比例与交易经验'],
+        ['账号出租经验', '号主出租账号的心得与注意事项'], ['跑刀日常', '跑刀代练接单与日常分享']
+      ];
+      const now = nowStr();
+      for (const t of topics) qr('INSERT INTO forum_topics(name,description,icon,member_count,post_count,created_at) VALUES(?,?,?,?,?,?)', t[0], t[1], '', 0, 0, now);
+    }
+  }
+  try { ensureDaiSeeds(); } catch (e) {}
+  function userRow(id) { return store.userById(id); }
+  function productFromRow(prod, viewerId) {
+    if (!prod) return null;
+    const d = store.toProduct(prod, { viewerId: viewerId || 0 });
+    delete d.__seller; delete d.__payload;
+    return d;
+  }
+  function forumPostView(row, viewerId) {
+    const u = userRow(row.user_id);
+    const isCol = viewerId ? !!q1("SELECT 1 AS x FROM forum_actions WHERE user_id=? AND target_type='collection' AND target_id=?", viewerId, row.id) : false;
+    const isFav = viewerId ? !!q1("SELECT 1 AS x FROM forum_actions WHERE user_id=? AND target_type='fav' AND target_id=?", viewerId, row.id) : false;
+    const images = String(row.images || '').split(',').map((s) => s.trim()).filter(Boolean);
+    return {
+      id: row.id, forum_id: row.id, user_id: row.user_id, topic_id: row.topic_id,
+      content: row.content || '', images: images, image: images[0] || '',
+      like_count: Number(row.like_count || 0), is_fav_count: isFav ? 1 : 0, is_fav: isFav ? 1 : 0,
+      collection_count: Number(row.collection_count || 0), is_collection_count: isCol ? 1 : 0,
+      comment_count: Number(row.comment_count || 0), status: row.status || 'approved',
+      createtime: Math.floor(new Date(String(row.created_at || '').replace(/-/g, '/')).getTime() / 1000) || 0,
+      createtime_text: row.created_at || '', created_at: row.created_at || '',
+      user: userCard(u) || { id: row.user_id, nickname: '用户' + row.user_id, avatar: '' }
+    };
+  }
+  function daiOrderView(row) {
+    if (!row) return null;
+    let extra = {};
+    try { extra = JSON.parse(row.data || '{}') || {}; } catch (e) {}
+    const amount = Number(row.amount_cents || 0) / 100;
+    const pay = Number(row.pay_cents || 0) / 100;
+    const deposit = Number(row.deposit_cents || 0) / 100;
+    const user = userRow(row.user_id);
+    const player = row.player_id ? q1('SELECT * FROM dai_players WHERE user_id=?', row.player_id) : null;
+    return {
+      id: row.id, order_id: row.id, order_no: row.order_no,
+      user_id: row.user_id, player_id: row.player_id, category_id: row.category_id,
+      title: row.title || extra.title || '跑刀代练订单', service_name: row.title || extra.title || '跑刀代练',
+      category_name: row.title || extra.title || '跑刀代练', service_type: row.service_type || '', game_zone: row.game_zone || 'pc',
+      amount: amount.toFixed(2), price: amount.toFixed(2), pay_price: pay.toFixed(2), total_price: amount.toFixed(2),
+      deposit: deposit.toFixed(2), deposit_amount: deposit.toFixed(2),
+      status: row.status, status_text: ({ pending: '待支付', paid: '待接单', grabbing: '已接单', doing: '进行中', done: '待确认', completed: '已完成', cancelled: '已取消' })[row.status] || row.status,
+      pay_status: Number(row.pay_status) || 0, paid: Number(row.pay_status) > 0,
+      progress: row.progress || '', data: extra, boost_detail: extra.boost_detail || extra, boostDetail: extra.boost_detail || extra,
+      remark: extra.remark || '', game_account: extra.account || '', account: extra.account || '', password: extra.password || '',
+      created_at: row.created_at, createtime: Math.floor(new Date(String(row.created_at || '').replace(/-/g, '/')).getTime() / 1000) || 0,
+      createtime_text: row.created_at, user: userCard(user),
+      player: player ? { user_id: player.user_id, nickname: (userRow(player.user_id) || {}).nickname || ('跑手' + player.user_id), avatar: (userRow(player.user_id) || {}).avatar || '', player_class: player.player_class, rating: player.rating } : null,
+      grab_lock_text: '', can_grab_slot: true,
+      order: extra, orderInfo: extra, order_info: extra
+    };
+  }
+  function onBoardView(user) {
+    const row = q1('SELECT * FROM dai_onboard WHERE user_id=?', user.id);
+    const entry = q1("SELECT * FROM dai_entries WHERE user_id=? ORDER BY id DESC LIMIT 1", user.id);
+    const player = q1('SELECT * FROM dai_players WHERE user_id=?', user.id);
+    let data = {};
+    if (row) { try { data = JSON.parse(row.data || '{}') || {}; } catch (e) {} }
+    const depositPaid = row ? Number(row.deposit_paid) : 0;
+    const signPaid = row ? Number(row.sign_fee_paid) : 0;
+    const cheatPaid = row ? Number(row.cheat_fee_paid) : 0;
+    const isPlayer = !!player;
+    const stage = isPlayer || depositPaid ? 'complete' : (entry ? 'audit' : 'apply');
+    return Object.assign({
+      user_id: user.id, is_player: isPlayer ? 1 : 0, player_class: player ? player.player_class : (entry ? entry.player_class : 'A'),
+      player_class_text: (player && player.player_class === 'B') || (entry && entry.player_class === 'B') ? '金牌跑手' : '普通跑手',
+      game_zone: player ? player.game_zone : (entry ? entry.game_zone : 'pc'),
+      onboard_stage: stage, status: row ? row.status : 'none', deposit_paid: depositPaid, sign_fee_paid: signPaid, cheat_fee_paid: cheatPaid,
+      need_deposit: depositPaid ? 0 : 1, deposit_amount: '100.00', sign_fee: '0.00', cheat_fee: '0.00',
+      can_take_orders: isPlayer && !(row && row.status === 'offline') ? 1 : 0,
+      receive_status: row && row.status === 'offline' ? 'offline' : 'online',
+      entry: entry || null, active_entry: entry || null, onboard: null, players: player ? [player] : []
+    }, data, { onboard_stage: stage });
+  }
+  const DAI_CONFIG = {
+    enabled: 1, title: '跑刀代练', notice: '平台跑刀代练服务已开通，下单后系统将为您匹配专业跑手。',
+    min_amount: 10, service_fee_rate: 0, deposit_amount: 100, need_onboard: 0, entry_enabled: 1,
+    support_zones: ['pc', 'mobile'], player_classes: [{ value: 'A', label: '普通跑手' }, { value: 'B', label: '金牌跑手' }],
+    rule: '跑刀订单请在完成后及时确认，超时未确认系统将自动确认。'
+  };
+  function inviteCodeOfId(inviterId) { const u = userRow(inviterId); return u ? (u.invite_code || ('U' + String(u.id).padStart(5, '0'))) : ''; }
+  function resolveTierFromProductPayload(prod, body) {
+    const payload = store.parsePayload ? store.parsePayload(prod) : {};
+    return Object.assign({}, payload, body || {});
+  }
+
   /* ---------- 实名认证 ---------- */
   const eidTokens = new Map();
   function originOf(req) {
@@ -283,6 +552,14 @@ function createShopApi(store, rootDir, imHub) {
       }
       const data = store.toProduct(prod, { viewerId: user ? user.id : 0 });
       delete data.__seller; delete data.__payload;
+      if (user) {
+        try {
+          const nowTs = Math.floor(Date.now() / 1000);
+          const prev = store.raw.get('SELECT id FROM product_views WHERE user_id=? AND product_id=?', user.id, pid);
+          if (prev) store.raw.run('UPDATE product_views SET view_time=?, created_at=? WHERE id=?', nowTs, nowStr(), prev.id);
+          else store.raw.run('INSERT INTO product_views(user_id,product_id,view_time,created_at) VALUES(?,?,?,?)', user.id, pid, nowTs, nowStr());
+        } catch (e) {}
+      }
       return ok(data);
     }
 
@@ -304,7 +581,21 @@ function createShopApi(store, rootDir, imHub) {
       '/xilumarket.pay/getProductListingFee', '/xilumarket.pay/payProductListing',
       '/xilumarket.message/system_list', '/xilumarket.message/interaction_list', '/xilumarket.message/set_read',
       '/xilumarket.coupon/my', '/xilumarket.coupon/available', '/xilumarket.coupon/available_withdraw', '/xilumarket.coupon/available_assured_listing',
-      '/xilumarket.appeal/lists', '/xilumarket.appeal/cancel', '/xilumarket.forum/user_collection', '/xilumarket.forum/user_fans', '/xilumarket.forum/user_focus'
+      '/xilumarket.appeal/lists', '/xilumarket.appeal/cancel', '/xilumarket.forum/user_collection', '/xilumarket.forum/user_fans', '/xilumarket.forum/user_focus',
+      '/xilumarket.user/footer_view', '/xilumarket.user/home', '/xilumarket.user/home_product', '/xilumarket.user/home_forum', '/xilumarket.user/my_topic',
+      '/xilumarket.user/display_uid_vip_draw', '/xilumarket.user/display_uid_vip_set', '/xilumarket.user/poster', '/xilumarket.user/deleteaccount',
+      '/xilumarket.user/commission_transfer', '/xilumarket.user/wework_config', '/xilumarket.user/wework_bind',
+      '/xilumarket.user_address/lists', '/xilumarket.user/lottery_log_address', '/xilumarket.user/lottery_log_virtual_claim',
+      '/xilumarket.forum/toggle_focus', '/xilumarket.forum/toggle_collection', '/xilumarket.forum/toggle_fav', '/xilumarket.forum/toggle_del',
+      '/xilumarket.forum/add_forum', '/xilumarket.forum_comment/add_comment', '/xilumarket.comment/add_comment', '/xilumarket.topic/toggle_join',
+      '/xilumarket.club_apply/my', '/xilumarket.club_apply/submit',
+      '/xilumarket.product/change_discount', '/xilumarket.product/change_accept_negotiate', '/xilumarket.product/remind_owner_online',
+      '/xilumarket.product/remind_owner_quota', '/xilumarket.product/negotiate_owner_quota', '/xilumarket.game_account_import/qr_create',
+      '/xilumarket.owner_online_consult/submit_negotiate', '/xilumarket.owner_online_consult/respond',
+      '/xilumarket.order/send_address', '/xilumarket.order/send_freight', '/xilumarket.order/order_consumption', '/xilumarket.order/addExtraConsumption',
+      '/xilumarket.pay/payOrderResponse', '/xilumarket.Recovery/create_order_response',
+      '/xilumarket.aftersale/agree_apply', '/xilumarket.aftersale/refund', '/xilumarket.aftersale/refuse', '/xilumarket.aftersale/refuse_consumption',
+      '/xilumarket.appeal/appeal', '/xilumarket.appeal/before_appeal', '/xilumarket.ai_cs/acknowledge_disclosure'
     ];
     if (needLogin.includes(p) && !user) return fail('请先登录', 401);
 
@@ -330,8 +621,8 @@ function createShopApi(store, rootDir, imHub) {
       return ok({ money, balance: money, commission_money: yuan(u.frozen_cents), total_commission_money: yuan(u.frozen_cents), total_money: money, freeze_money: yuan(u.frozen_cents), enough: true, is_enough: 1 });
     }
     if (p === '/xilumarket.user/my_auth' && method === 'GET') return ok(store.myAuthData(user));
-    if (p === '/xilumarket.user/display_uid_vip_info' && method === 'GET') return ok({ vip_level: user.vip_level || 0, vip_name: (user.vip_level || 0) > 0 ? 'VIP' + user.vip_level : '普通会员', is_vip: (user.vip_level || 0) > 0 ? 1 : 0, display_uid: String(10000 + Number(user.id)) });
-    if (p === '/xilumarket.user/wework_status' && method === 'GET') return ok({ bound: 0, status: 0 });
+    if (p === '/xilumarket.user/display_uid_vip_info' && method === 'GET') return ok({ vip_level: user.vip_level || 0, vip_name: (user.vip_level || 0) > 0 ? 'VIP' + user.vip_level : '普通会员', is_vip: (user.vip_level || 0) > 0 ? 1 : 0, display_uid: String(user.display_uid || (10000 + Number(user.id))), current_uid: String(user.display_uid || (10000 + Number(user.id))), can_draw: 1, can_custom: 1, can_set: 1, min: 6, max: 10, display_uid_vip_tier: 1 });
+    if (p === '/xilumarket.user/wework_status' && method === 'GET') return ok({ bound: Number(user.wework_bound) === 1 ? 1 : 0, binding: Number(user.wework_bound) === 1, status: Number(user.wework_bound) === 1 ? 1 : 0, wework_userid: user.wework_userid || '' });
     if (p === '/xilumarket.user/updateUser' && method === 'POST') {
       if (b.nickname !== undefined) {
         const nick = String(b.nickname || '').trim();
@@ -414,13 +705,39 @@ function createShopApi(store, rootDir, imHub) {
     if (p === '/xilumarket.user/freeze_commission_list' && method === 'GET') return emptyPage(20);
     if (p === '/xilumarket.user/myteam' && method === 'GET') return emptyPage(10);
     if (p === '/xilumarket.user/commission_money_list' && method === 'GET') return emptyPage(10);
-    if (p === '/xilumarket.user/lottery_log_list' && method === 'GET') return emptyPage(10);
+    if (p === '/xilumarket.user/lottery_log_list' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const total = Number((q1('SELECT COUNT(*) AS c FROM lottery_wins WHERE user_id=?', user.id) || {}).c) || 0;
+      const rows = qa('SELECT * FROM lottery_wins WHERE user_id=? ORDER BY id DESC LIMIT ? OFFSET ?', user.id, per, offset).map((r) => ({ id: r.id, prize: r.prize || '', prize_name: r.prize || '', name: r.prize || '', time: r.time || '', created_at: r.time || '', status: 0, status_text: '待领取', receiver: { filled: false } }));
+      return pageData(rows, total, page, per);
+    }
     if (p === '/xilumarket.user/refresh_log_list' && method === 'GET') return emptyPage(10);
     if ((p === '/xilumarket.user/withdraw' || p === '/xilumarket.user/commission_withdraw') && method === 'POST') {
-      return fail('在线提现暂未开放，如需提现请联系客服人工处理');
+      const isCommission = p === '/xilumarket.user/commission_withdraw';
+      const moneyRaw = String(b.money == null ? '' : b.money).trim();
+      const cents = Math.round(Number(moneyRaw) * 100);
+      if (!moneyRaw || !Number.isFinite(cents) || cents <= 0) return fail('请输入正确的提现金额');
+      const fresh = userRow(user.id);
+      const source = isCommission ? Number(fresh.frozen_cents) : Number(fresh.balance_cents);
+      if (cents > source) return fail(isCommission ? '可提现佣金不足' : '账户余额不足');
+      const now = nowStr();
+      const account = String(b.account || b.bank_account || b.alipay_account || b.wechat_account || '').trim();
+      if (isCommission) qr('UPDATE users SET frozen_cents=frozen_cents-? WHERE id=?', cents, user.id);
+      else qr('UPDATE users SET balance_cents=balance_cents-? WHERE id=?', cents, user.id);
+      qr('INSERT INTO withdrawals(user_id,amount_cents,type,account,remark,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)', user.id, cents, isCommission ? 'commission' : 'balance', account, String(b.remark || ''), 'pending', now, now);
+      const after = userRow(user.id);
+      try { qr('INSERT INTO wallet_logs(user_id,kind,type,amount_cents,balance_after_cents,order_id,order_no,remark,created_at) VALUES(?,?,?,?,?,?,?,?,?)', user.id, 'withdraw', 0, -cents, Number(after.balance_cents) || 0, 0, '', '提现申请（' + (isCommission ? '佣金' : '余额') + '）', now); } catch (e) {}
+      store.audit('提现申请', (fresh.nickname || fresh.mobile) + '（ID ' + user.id + '）', '¥' + (cents / 100).toFixed(2) + ' ' + (isCommission ? '佣金' : '余额'));
+      store.message(user.id, '提现申请已提交', '您的提现申请 ¥' + (cents / 100).toFixed(2) + ' 已提交，客服将在 24 小时内审核处理。');
+      return ok({ money: yuan(after.balance_cents), balance: yuan(after.balance_cents), commission_money: yuan(after.frozen_cents) }, '提现申请已提交，客服将在 24 小时内处理');
     }
-    if (p === '/xilumarket.coupon/my' || p === '/xilumarket.coupon/available' || p === '/xilumarket.coupon/available_withdraw' || p === '/xilumarket.coupon/available_assured_listing') {
+    if (p === '/xilumarket.coupon/my' || p === '/xilumarket.coupon/available' || p === '/xilumarket.coupon/available_assured_listing') {
       if (method === 'GET') return emptyPage(10);
+    }
+    if (p === '/xilumarket.coupon/available_withdraw' && method === 'GET') {
+      const money = Number(q.get('money') || 0) || 0;
+      const rate = 1.5;
+      return ok({ apply_rate: String(rate), rate_money: (Math.max(0, money - money * rate / 100)).toFixed(2), list: [], total: 0, data: [] });
     }
 
     /* ----- 签到 / 抽奖 ----- */
@@ -609,6 +926,16 @@ function createShopApi(store, rootDir, imHub) {
       const o = store.raw.get('SELECT * FROM orders WHERE id=?', Number(b.order_id || b.id || 0));
       if (!o) return fail('订单不存在');
       if (Number(o.seller_user_id) !== Number(user.id) && !user.is_admin) return fail('无权操作该订单');
+      const nextStatus = b.order_status !== undefined ? Number(b.order_status) : (b.state !== undefined ? Number(b.state) : null);
+      if (nextStatus === 50 && [20, 26].includes(Number(o.state))) {
+        store.raw.run('UPDATE orders SET state=50, order_status=50, updated_at=? WHERE id=?', nowStr(), o.id);
+        store.audit('号主确认结算', o.order_no, '订单进入待结算状态');
+        return ok(null, '操作成功');
+      }
+      if (nextStatus === 26 && Number(o.state) === 20) {
+        store.raw.run('UPDATE orders SET state=26, order_status=26, updated_at=? WHERE id=?', nowStr(), o.id);
+        return ok(null, '操作成功');
+      }
       if (Number(o.state) !== 0) return fail('订单已支付，不可修改');
       return ok(null, '操作成功');
     }
@@ -716,6 +1043,954 @@ function createShopApi(store, rootDir, imHub) {
     }
     if (p === '/xilumarket.appeal/lists' && method === 'GET') return emptyPage(10);
     if (p === '/xilumarket.appeal/cancel' && method === 'POST') return fail('申诉不存在');
+
+    /* ================= 协议 / 公告 / 常见问题 ================= */
+    if (p === '/xilumarket.singlepage/config_page' && method === 'GET') {
+      const field = String(q.get('field') || '').trim();
+      const all = allAgreements();
+      if (field) {
+        const keyMap = { user: 'user_agreement', privacy: 'privacy_agreement' };
+        const key = keyMap[field] || field;
+        return ok(all[key] || { name: '平台协议', content: '<p>请遵守东来网络平台交易规则。</p>' });
+      }
+      return ok(all);
+    }
+    if (p === '/xilumarket.article/notice' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const list = noticesFromCache();
+      return pageData(list.slice(offset, offset + per), list.length, page, per);
+    }
+    if (p === '/xilumarket.article/question' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const list = FAQ_ARTICLES;
+      return pageData(list.slice(offset, offset + per), list.length, page, per);
+    }
+    if (p === '/xilumarket.article/detail' && (method === 'GET' || method === 'POST')) {
+      const src = method === 'GET' ? { article_id: q.get('article_id') || q.get('id'), type: q.get('type') || q.get('field') } : b;
+      const type = String(src.type || src.field || '').trim();
+      if (type) {
+        const all = allAgreements();
+        const keyMap = { user: 'user_agreement', privacy: 'privacy_agreement' };
+        const item = all[keyMap[type] || type];
+        if (item) return ok({ id: 0, name: item.name, title: item.name, content: item.content, tags: '', createtime: 1767225600, updatetime: 1767225600 });
+      }
+      const id = Number(src.article_id || src.id || 0);
+      const all = noticesFromCache().concat(FAQ_ARTICLES);
+      const item = all.find((x) => Number(x.id) === id);
+      if (!item) return fail('文章不存在或已删除');
+      return ok(item);
+    }
+    if (p === '/xilumarket.article/noticePopup' && method === 'GET') return ok({ list: [], popup: null });
+    if (p === '/xilumarket.article/entityChangeAgree' && method === 'POST') return ok(null, '已同意');
+
+    /* ================= 用户扩展 ================= */
+    if (p === '/xilumarket.user/footer_view' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const total = Number((q1('SELECT COUNT(*) AS c FROM product_views WHERE user_id=?', user.id) || {}).c) || 0;
+      const rows = qa('SELECT * FROM product_views WHERE user_id=? ORDER BY view_time DESC LIMIT ? OFFSET ?', user.id, per, offset);
+      const data = rows.map((r) => {
+        const prod = store.getProductById(r.product_id);
+        return { footer_id: r.product_id, product_id: r.product_id, view_time: Number(r.view_time), product: productFromRow(prod, user.id) };
+      });
+      return pageData(data, total, page, per);
+    }
+    if (p === '/xilumarket.user/home' && method === 'GET') {
+      const uid = Number(q.get('user_id') || q.get('id') || 0);
+      const u = userRow(uid);
+      if (!u) return fail('用户不存在');
+      const st = followStats(uid, user ? user.id : 0);
+      const postCount = Number((q1("SELECT COUNT(*) AS c FROM forum_posts WHERE user_id=? AND status='approved'", uid) || {}).c) || 0;
+      const productCount = Number((q1("SELECT COUNT(*) AS c FROM products WHERE user_id=? AND status='active'", uid) || {}).c) || 0;
+      return ok(Object.assign(userCard(u), st, { post_count: postCount, product_count: productCount, is_follow: st.is_focus_count }));
+    }
+    if (p === '/xilumarket.user/home_product' && method === 'GET') {
+      const uid = Number(q.get('user_id') || 0) || (user ? user.id : 0);
+      const { page, per, offset } = pageArgs(q, 10);
+      const rows = qa("SELECT * FROM products WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT ? OFFSET ?", uid, per, offset);
+      const total = Number((q1("SELECT COUNT(*) AS c FROM products WHERE user_id=? AND status='active'", uid) || {}).c) || 0;
+      return pageData(rows.map((r) => productFromRow(r, user ? user.id : 0)), total, page, per);
+    }
+    if (p === '/xilumarket.user/home_forum' && method === 'GET') {
+      const uid = Number(q.get('user_id') || 0) || (user ? user.id : 0);
+      const { page, per, offset } = pageArgs(q, 10);
+      const rows = qa("SELECT * FROM forum_posts WHERE user_id=? AND status='approved' ORDER BY id DESC LIMIT ? OFFSET ?", uid, per, offset);
+      const total = Number((q1("SELECT COUNT(*) AS c FROM forum_posts WHERE user_id=? AND status='approved'", uid) || {}).c) || 0;
+      return pageData(rows.map((r) => forumPostView(r, user ? user.id : 0)), total, page, per);
+    }
+    if (p === '/xilumarket.user/my_topic' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const rows = qa('SELECT t.*, m.created_at AS joined_at FROM topic_members m JOIN forum_topics t ON t.id=m.topic_id WHERE m.user_id=? ORDER BY m.created_at DESC LIMIT ? OFFSET ?', user.id, per, offset);
+      const total = Number((q1('SELECT COUNT(*) AS c FROM topic_members WHERE user_id=?', user.id) || {}).c) || 0;
+      const data = rows.map((t) => ({ id: t.id, topic_id: t.id, name: t.name, description: t.description || '', icon: t.icon || '', member_count: Number(t.member_count || 0), post_count: Number(t.post_count || 0), joined_at: t.joined_at || '' }));
+      return pageData(data, total, page, per);
+    }
+    if (p === '/xilumarket.user/display_uid_vip_draw' && method === 'POST') {
+      let uid = '';
+      for (let i = 0; i < 30; i++) {
+        uid = String(Math.floor(10000000 + Math.random() * 89999999));
+        if (!q1('SELECT id FROM users WHERE display_uid=? AND id<>?', uid, user.id)) break;
+      }
+      qr('UPDATE users SET display_uid=? WHERE id=?', uid, user.id);
+      store.audit('抽取UID', (user.nickname || user.mobile) + '（ID ' + user.id + '）', '新 UID：' + uid);
+      return ok({ display_uid: uid, current_uid: uid, can_draw: 0, can_custom: 1, can_set: 1, min: 6, max: 10, display_uid_vip_tier: 1 }, 'UID 抽取成功');
+    }
+    if (p === '/xilumarket.user/display_uid_vip_set' && method === 'POST') {
+      const uid = String(b.display_uid || b.uid || '').trim();
+      if (!/^\d{6,10}$/.test(uid)) return fail('请输入 6-10 位数字 UID');
+      if (q1('SELECT id FROM users WHERE display_uid=? AND id<>?', uid, user.id)) return fail('该 UID 已被占用，请更换');
+      qr('UPDATE users SET display_uid=? WHERE id=?', uid, user.id);
+      return ok({ display_uid: uid, current_uid: uid, can_draw: 0, can_custom: 0, can_set: 0, min: 6, max: 10, display_uid_vip_tier: 1 }, 'UID 保存成功');
+    }
+    if (p === '/xilumarket.user/poster' && method === 'GET') {
+      const link = originOf(req) + '/login?invite=' + encodeURIComponent(user.invite_code || ('U' + String(user.id).padStart(5, '0')));
+      return ok({ text1: '邀请你加入东来网络', text2: '注册即享专属权益，邀请码：' + (user.invite_code || ''), poster_img: '/favicon.png', img1: '/favicon.png', img2: '', invite_link: link, share_code: user.invite_code || '' });
+    }
+    if (p === '/xilumarket.user/deleteaccount' && method === 'POST') {
+      store.message(user.id, '账号注销申请已提交', '您的账号注销申请已提交，客服将在 1-3 个工作日内联系您核实处理。');
+      store.audit('提交账号注销申请', (user.nickname || user.mobile) + '（ID ' + user.id + '）', String(b.reason || ''));
+      return ok(null, '注销申请已提交，客服将在 1-3 个工作日内与您联系');
+    }
+    if (p === '/xilumarket.user/commission_transfer' && method === 'POST') {
+      const money = String(b.money == null ? '' : b.money).trim();
+      const cents = money === '' ? null : Math.round(Number(money) * 100);
+      const fresh = userRow(user.id);
+      const frozen = Number(fresh.frozen_cents) || 0;
+      const amount = cents === null ? frozen : cents;
+      if (!Number.isFinite(amount) || amount <= 0) return fail('可转入金额不足');
+      if (amount > frozen) return fail('佣金余额不足');
+      store.raw.tx(() => {
+        qr('UPDATE users SET frozen_cents=frozen_cents-?, balance_cents=balance_cents+? WHERE id=?', amount, amount, user.id);
+        const after = userRow(user.id);
+        qr('INSERT INTO wallet_logs(user_id,kind,type,amount_cents,balance_after_cents,order_id,order_no,remark,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          user.id, 'commission_transfer', 1, amount, Number(after.balance_cents) || 0, 0, '', '云股东佣金转入余额', nowStr());
+      });
+      const after = userRow(user.id);
+      return ok({ money: yuan(after.balance_cents), balance: yuan(after.balance_cents), commission_money: yuan(after.frozen_cents), total_commission_money: yuan(after.frozen_cents) }, '转入成功');
+    }
+    if (p === '/xilumarket.user/wework_config' && method === 'GET') {
+      return ok({ enabled: false, corp_id: '', agent_id: '', redirect_uri: originOf(req) + '/profile/wework' });
+    }
+    if (p === '/xilumarket.user/wework_bind' && method === 'POST') {
+      const code = String(b.code || '').trim();
+      if (!code) return fail('缺少授权码，请从企业微信授权页面进入');
+      qr('UPDATE users SET wework_userid=?, wework_bound=1 WHERE id=?', code.slice(0, 64), user.id);
+      return ok({ binding: true, wework_userid: code.slice(0, 64) }, '绑定成功');
+    }
+    if (p === '/xilumarket.user_address/lists' && method === 'GET') {
+      const rows = qa('SELECT * FROM user_addresses WHERE user_id=? ORDER BY is_default DESC, id DESC', user.id);
+      return ok(rows.map((r) => ({ id: r.id, name: r.name || '', mobile: r.mobile || '', province_id: Number(r.province_id || 0), city_id: Number(r.city_id || 0), region_id: Number(r.region_id || 0), address: r.address || '', is_default: Number(r.is_default || 0) })));
+    }
+    if (p === '/xilumarket.user/lottery_log_address' && method === 'POST') {
+      const name = String(b.name || '').trim();
+      const mobile = String(b.mobile || '').trim();
+      const address = String(b.address || '').trim();
+      if (!name) return fail('请填写收货人');
+      if (!/^1\d{10}$/.test(mobile)) return fail('请填写正确手机号');
+      if (!address) return fail('请填写详细地址');
+      const now = nowStr();
+      if (Number(b.address_id) > 0) {
+        qr('UPDATE user_addresses SET name=?, mobile=?, province_id=?, city_id=?, region_id=?, address=?, updated_at=? WHERE id=? AND user_id=?',
+          name, mobile, Number(b.province_id) || 0, Number(b.city_id) || 0, Number(b.region_id) || 0, address, now, Number(b.address_id), user.id);
+      } else {
+        qr('INSERT INTO user_addresses(user_id,name,mobile,province_id,city_id,region_id,address,is_default,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+          user.id, name, mobile, Number(b.province_id) || 0, Number(b.city_id) || 0, Number(b.region_id) || 0, address, 0, now, now);
+      }
+      return ok({ receiver: { filled: true, name, mobile, address }, lottery_log_id: Number(b.lottery_log_id) || 0 }, '收货地址已保存');
+    }
+    if (p === '/xilumarket.user/lottery_log_virtual_claim' && method === 'POST') {
+      return ok({ claimed: true }, '领取成功');
+    }
+    if (p === '/xilumarket.invite_visit/track' && method === 'POST') {
+      const code = String(b.invite_code || b.code || '').trim();
+      let inviter = null;
+      if (code) inviter = q1('SELECT id FROM users WHERE invite_code=? LIMIT 1', code);
+      qr('INSERT INTO invite_visits(user_id,inviter_id,path,ip,created_at) VALUES(?,?,?,?,?)', user ? user.id : 0, inviter ? inviter.id : 0, String(b.path || '').slice(0, 200), clientIp(req), nowStr());
+      return ok(null, '');
+    }
+    if (p === '/xilumarket.ai_cs/config' && method === 'GET') {
+      return ok({
+        enabled: false, ai_enabled: false, ai_name: '东来智能客服', welcome: '您好，我是东来网络智能客服，有什么可以帮您？',
+        disclosure_title: '智能客服服务说明', disclosure_body: '当前对话由智能客服助手提供初步咨询与引导，涉及订单、支付、售后等具体业务时，平台人工客服会及时介入处理。',
+        ai_reply_footer: '以上内容由智能客服提供，仅供参考'
+      });
+    }
+    if (p === '/xilumarket.ai_cs/disclosure_status' && method === 'GET') {
+      return ok({ acknowledged: user ? Number(user.ai_cs_ack) === 1 : true });
+    }
+    if (p === '/xilumarket.ai_cs/acknowledge_disclosure' && method === 'POST') {
+      if (user) qr('UPDATE users SET ai_cs_ack=1 WHERE id=?', user.id);
+      return ok({ acknowledged: true }, '');
+    }
+
+    /* ================= 社区 / 关注 / 收藏 ================= */
+    if (p === '/xilumarket.forum/toggle_focus' && method === 'POST') {
+      const tid = Number(b.user_id || b.target_user_id || 0);
+      if (!tid) return fail('用户不存在');
+      if (tid === Number(user.id)) return fail('不能关注自己');
+      if (!userRow(tid)) return fail('用户不存在');
+      const exists = q1('SELECT 1 AS x FROM user_follows WHERE user_id=? AND target_user_id=?', user.id, tid);
+      if (exists) { qr('DELETE FROM user_follows WHERE user_id=? AND target_user_id=?', user.id, tid); return ok({ is_focus_count: 0 }, '已取消关注'); }
+      qr('INSERT INTO user_follows(user_id,target_user_id,created_at) VALUES(?,?,?)', user.id, tid, nowStr());
+      return ok({ is_focus_count: 1 }, '关注成功');
+    }
+    if (p === '/xilumarket.forum/user_focus' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const total = Number((q1('SELECT COUNT(*) AS c FROM user_follows WHERE user_id=?', user.id) || {}).c) || 0;
+      const rows = qa('SELECT f.target_user_id, f.created_at FROM user_follows f WHERE f.user_id=? ORDER BY f.created_at DESC LIMIT ? OFFSET ?', user.id, per, offset);
+      const data = rows.map((r) => {
+        const u = userRow(r.target_user_id);
+        return Object.assign(userCard(u) || { id: r.target_user_id, nickname: '用户' + r.target_user_id, avatar: '' }, followStats(r.target_user_id, user.id), { is_focus_count: 1, focused_at: r.created_at });
+      });
+      return pageData(data, total, page, per);
+    }
+    if (p === '/xilumarket.forum/user_fans' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const total = Number((q1('SELECT COUNT(*) AS c FROM user_follows WHERE target_user_id=?', user.id) || {}).c) || 0;
+      const rows = qa('SELECT f.user_id, f.created_at FROM user_follows f WHERE f.target_user_id=? ORDER BY f.created_at DESC LIMIT ? OFFSET ?', user.id, per, offset);
+      const data = rows.map((r) => {
+        const u = userRow(r.user_id);
+        return Object.assign(userCard(u) || { id: r.user_id, nickname: '用户' + r.user_id, avatar: '' }, followStats(r.user_id, user.id), { fans_at: r.created_at });
+      });
+      return pageData(data, total, page, per);
+    }
+    if (p === '/xilumarket.forum/toggle_collection' && method === 'POST') {
+      const id = Number(b.forum_id || b.id || 0);
+      if (!id || !q1('SELECT id FROM forum_posts WHERE id=?', id)) return fail('帖子不存在');
+      const ex = q1("SELECT 1 AS x FROM forum_actions WHERE user_id=? AND target_type='collection' AND target_id=?", user.id, id);
+      if (ex) { qr("DELETE FROM forum_actions WHERE user_id=? AND target_type='collection' AND target_id=?", user.id, id); qr('UPDATE forum_posts SET collection_count=MAX(0,collection_count-1) WHERE id=?', id); return ok({ is_collection_count: 0 }, '已取消收藏'); }
+      qr("INSERT INTO forum_actions(user_id,target_type,target_id,created_at) VALUES(?,?,?,?)", user.id, 'collection', id, nowStr());
+      qr('UPDATE forum_posts SET collection_count=collection_count+1 WHERE id=?', id);
+      return ok({ is_collection_count: 1 }, '收藏成功');
+    }
+    if (p === '/xilumarket.forum/toggle_fav' && method === 'POST') {
+      const id = Number(b.forum_id || b.id || 0);
+      if (!id || !q1('SELECT id FROM forum_posts WHERE id=?', id)) return fail('帖子不存在');
+      const ex = q1("SELECT 1 AS x FROM forum_actions WHERE user_id=? AND target_type='fav' AND target_id=?", user.id, id);
+      if (ex) { qr("DELETE FROM forum_actions WHERE user_id=? AND target_type='fav' AND target_id=?", user.id, id); qr('UPDATE forum_posts SET like_count=MAX(0,like_count-1) WHERE id=?', id); return ok({ is_fav_count: 0 }, '已取消点赞'); }
+      qr("INSERT INTO forum_actions(user_id,target_type,target_id,created_at) VALUES(?,?,?,?)", user.id, 'fav', id, nowStr());
+      qr('UPDATE forum_posts SET like_count=like_count+1 WHERE id=?', id);
+      return ok({ is_fav_count: 1 }, '点赞成功');
+    }
+    if (p === '/xilumarket.forum/toggle_del' && method === 'POST') {
+      const id = Number(b.forum_id || b.id || 0);
+      const post = q1('SELECT * FROM forum_posts WHERE id=?', id);
+      if (!post) return fail('帖子不存在');
+      if (Number(post.user_id) !== Number(user.id) && !user.is_admin) return fail('无权删除该帖子');
+      qr("UPDATE forum_posts SET status='deleted', updated_at=? WHERE id=?", nowStr(), id);
+      return ok(null, '删除成功');
+    }
+    if (p === '/xilumarket.forum/user_collection' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const total = Number((q1("SELECT COUNT(*) AS c FROM forum_actions a JOIN forum_posts p ON p.id=a.target_id WHERE a.user_id=? AND a.target_type='collection' AND p.status='approved'", user.id) || {}).c) || 0;
+      const rows = qa("SELECT p.* FROM forum_actions a JOIN forum_posts p ON p.id=a.target_id WHERE a.user_id=? AND a.target_type='collection' AND p.status='approved' ORDER BY a.created_at DESC LIMIT ? OFFSET ?", user.id, per, offset);
+      return pageData(rows.map((r) => forumPostView(r, user.id)), total, page, per);
+    }
+    if (p === '/xilumarket.forum/add_forum' && method === 'POST') {
+      const content = String(b.content || '').trim();
+      if (!content) return fail('请填写帖子内容');
+      if (content.length > 600) return fail('帖子限制600字');
+      const topicId = Number(b.topic_id || 0) || 0;
+      const images = Array.isArray(b.images) ? b.images.join(',') : String(b.images || '');
+      const now = nowStr();
+      const r = qr("INSERT INTO forum_posts(user_id,topic_id,content,images,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", user.id, topicId, content, images.slice(0, 2000), 'approved', now, now);
+      if (topicId) qr('UPDATE forum_topics SET post_count=post_count+1 WHERE id=?', topicId);
+      return ok({ id: Number(r.lastInsertRowid), forum_id: Number(r.lastInsertRowid) }, '发布成功');
+    }
+    if (p === '/xilumarket.forum/detail' && method === 'GET') {
+      const id = Number(q.get('forum_id') || q.get('id') || 0);
+      const post = q1('SELECT * FROM forum_posts WHERE id=?', id);
+      if (!post || post.status === 'deleted') return fail('帖子不存在或已删除');
+      const view = forumPostView(post, user ? user.id : 0);
+      const topic = post.topic_id ? q1('SELECT * FROM forum_topics WHERE id=?', post.topic_id) : null;
+      const comments = qa('SELECT * FROM forum_comments WHERE post_id=? ORDER BY id ASC LIMIT 100', id).map((c) => {
+        const cu = userRow(c.user_id);
+        return { id: c.id, forum_id: id, post_id: id, user_id: c.user_id, content: c.content, created_at: c.created_at, createtime_text: c.created_at, user: userCard(cu) || { id: c.user_id, nickname: '用户' + c.user_id, avatar: '' } };
+      });
+      const detail = Object.assign(view, { comments: comments, comment_list: comments, topic: topic || null, forum_comment: comments });
+      return ok(detail);
+    }
+    if (p === '/xilumarket.forum_comment/lists' && method === 'GET') {
+      const id = Number(q.get('forum_id') || q.get('post_id') || q.get('id') || 0);
+      const { page, per, offset } = pageArgs(q, 10);
+      const total = Number((q1('SELECT COUNT(*) AS c FROM forum_comments WHERE post_id=?', id) || {}).c) || 0;
+      const rows = qa('SELECT * FROM forum_comments WHERE post_id=? ORDER BY id ASC LIMIT ? OFFSET ?', id, per, offset).map((c) => {
+        const cu = userRow(c.user_id);
+        return { id: c.id, forum_id: id, post_id: id, user_id: c.user_id, content: c.content, created_at: c.created_at, createtime_text: c.created_at, user: userCard(cu) || { id: c.user_id, nickname: '用户' + c.user_id, avatar: '' } };
+      });
+      return pageData(rows, total, page, per);
+    }
+    if ((p === '/xilumarket.forum_comment/add_comment' || p === '/xilumarket.comment/add_comment') && method === 'POST') {
+      const pid = Number(b.forum_id || b.post_id || b.commentable_id || b.target_id || b.id || 0);
+      const content = String(b.content || b.comment_content || b.comment || '').trim();
+      if (!content) return fail('请填写评论内容');
+      if (content.length > 300) return fail('评论限制300字');
+      const post = q1('SELECT * FROM forum_posts WHERE id=?', pid);
+      if (!post) return fail('帖子不存在');
+      const now = nowStr();
+      const r = qr('INSERT INTO forum_comments(post_id,user_id,content,created_at) VALUES(?,?,?,?)', pid, user.id, content, now);
+      qr('UPDATE forum_posts SET comment_count=comment_count+1 WHERE id=?', pid);
+      const cu = userRow(user.id);
+      return ok({ id: Number(r.lastInsertRowid), forum_id: pid, post_id: pid, content: content, created_at: now, user: userCard(cu) }, '评论成功');
+    }
+    if (p === '/xilumarket.topic/lists' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 20);
+      const total = Number((q1('SELECT COUNT(*) AS c FROM forum_topics') || {}).c) || 0;
+      const rows = qa('SELECT * FROM forum_topics ORDER BY id ASC LIMIT ? OFFSET ?', per, offset);
+      const data = rows.map((t) => {
+        const joined = user ? !!q1('SELECT 1 AS x FROM topic_members WHERE user_id=? AND topic_id=?', user.id, t.id) : false;
+        const mc = Number((q1('SELECT COUNT(*) AS c FROM topic_members WHERE topic_id=?', t.id) || {}).c) || 0;
+        return { id: t.id, topic_id: t.id, name: t.name, description: t.description || '', icon: t.icon || '', member_count: mc, post_count: Number(t.post_count || 0), is_join: joined ? 1 : 0, is_joined: joined ? 1 : 0 };
+      });
+      const res = ok({ total: total, last_page: Math.max(1, Math.ceil(total / per)), data: data, rows: data, list: data });
+      res.data.last_page = Math.max(1, Math.ceil(total / per));
+      return res;
+    }
+    if (p === '/xilumarket.topic/toggle_join' && method === 'POST') {
+      const tid = Number(b.topic_id || b.id || 0);
+      if (!tid || !q1('SELECT id FROM forum_topics WHERE id=?', tid)) return fail('圈子不存在');
+      const ex = q1('SELECT 1 AS x FROM topic_members WHERE user_id=? AND topic_id=?', user.id, tid);
+      if (ex) { qr('DELETE FROM topic_members WHERE user_id=? AND topic_id=?', user.id, tid); return ok({ is_join: 0 }, '已退出圈子'); }
+      qr('INSERT INTO topic_members(user_id,topic_id,created_at) VALUES(?,?,?)', user.id, tid, nowStr());
+      return ok({ is_join: 1 }, '加入成功');
+    }
+
+    /* ================= 发布表单 / 商品议价 ================= */
+    if (p === '/xilumarket.form/consumption' && method === 'GET') {
+      const cached = readCachedGet('/xilumarket.form/consumption');
+      return ok(Array.isArray(cached) ? cached : CONSUMPTION_FIELDS);
+    }
+    if (p === '/xilumarket.form/package_consumption' && method === 'GET') {
+      const cached = readCachedGet('/xilumarket.form/package_consumption');
+      return ok(Array.isArray(cached) ? cached : PACKAGE_CONSUMPTION_FIELDS);
+    }
+    if (p === '/xilumarket.form/data' && method === 'GET') {
+      const cached = readCachedGet('/xilumarket.form/data');
+      if (Array.isArray(cached)) return ok(cached);
+      return ok([
+        { key: 'gold_coin', name: '纯币', type: 'number', options: [], remark: '纯币备注单位为M（1m=100w）', required: true, filterable: true, min: 20, max: 2099 },
+        { key: 'secret_kd', name: '绝密KD', type: 'number', options: [], remark: '请输入绝密模式KD值', required: true, filterable: true, min: 0, step: 0.01 },
+        { key: 'rank', name: '段位', type: 'select', options: ['青铜', '白银', '黄金', '铂金', '钻石', '黑鹰', '巅峰'].map((x) => ({ value: x, key: x })), remark: '', required: true },
+        { key: 'level', name: '等级', type: 'number', options: [], remark: '最高60级', required: true, min: 1, max: 60 },
+        { key: 'insurance_slots', name: '保险格数', type: 'select', options: ['4', '6', '9'].map((x) => ({ value: x, key: x })), remark: '', required: true, filterable: true },
+        { key: 'stamina', name: '体力', type: 'select', options: ['1', '2', '3', '4', '5', '6', '7'].map((x) => ({ value: x, key: x })), remark: '', required: true, filterable: true },
+        { key: 'carry_weight', name: '负重', type: 'select', options: ['1', '2', '3', '4', '5', '6', '7'].map((x) => ({ value: x, key: x })), remark: '', required: true, filterable: true }
+      ]);
+    }
+    if (p === '/xilumarket.form/costconsumption' && method === 'POST') {
+      const r = packageCost(b);
+      return ok({ price: r.price, total_price: r.price, detail: r.qty });
+    }
+    if (p === '/xilumarket.product_category/lists' && method === 'GET') {
+      const cached = readCachedGet('/xilumarket.product_category/lists');
+      if (Array.isArray(cached) && cached.length) return ok(cached);
+      return ok([{ id: 7, name: '三角洲', thumb_image: '/favicon.png', status_text: '', thumb_image_text: '/favicon.png', childlist: [{ id: 12, name: '三角洲', pid: 7, thumb_image: '/favicon.png', status_text: '', thumb_image_text: '/favicon.png' }] }]);
+    }
+    if (p === '/xilumarket.product_category/recommend_second_lists' && method === 'GET') {
+      const cached = readCachedGet('/xilumarket.product_category/lists');
+      return ok(Array.isArray(cached) ? cached : [{ id: 12, name: '三角洲', pid: 7, status: 1 }]);
+    }
+    if (p === '/xilumarket.product/change_discount' && method === 'POST') {
+      const pid = Number(b.product_id || b.id || 0);
+      const prod = store.getProductById(pid);
+      if (!prod) return fail('商品不存在');
+      if (Number(prod.user_id) !== Number(user.id) && !user.is_admin) return fail('无权操作该商品');
+      const payload = store.parsePayload(prod);
+      const rate = Number(b.discount_rate || b.discount || 100);
+      if (!Number.isFinite(rate) || rate < 80 || rate > 100) return fail('折扣需在 80%-100% 之间');
+      payload.discount_type = 'custom';
+      payload.custom_discount = Math.round(rate);
+      qr('UPDATE products SET payload=?, updated_at=? WHERE id=?', JSON.stringify(payload), nowStr(), pid);
+      return ok({ discount_rate: String(Math.round(rate)) }, '修改成功');
+    }
+    if (p === '/xilumarket.product/change_accept_negotiate' && method === 'POST') {
+      const pid = Number(b.product_id || b.id || 0);
+      const prod = store.getProductById(pid);
+      if (!prod) return fail('商品不存在');
+      if (Number(prod.user_id) !== Number(user.id) && !user.is_admin) return fail('无权操作该商品');
+      const payload = store.parsePayload(prod);
+      payload.accept_negotiate = Number(b.accept_negotiate) === 1 || b.accept_negotiate === true ? 1 : 0;
+      qr('UPDATE products SET payload=?, updated_at=? WHERE id=?', JSON.stringify(payload), nowStr(), pid);
+      return ok({ accept_negotiate: payload.accept_negotiate }, '保存成功');
+    }
+    if (p === '/xilumarket.product/remind_owner_online' && method === 'POST') {
+      const pid = Number(b.product_id || b.id || 0);
+      const prod = pid ? store.getProductById(pid) : null;
+      if (prod && prod.user_id) store.message(prod.user_id, '有买家提醒您上线', '您的账号「' + prod.name + '」有买家正在等待，请尽快上线处理订单。');
+      return ok(null, '已提醒号主上线');
+    }
+    if (p === '/xilumarket.product/remind_owner_quota' && method === 'POST') {
+      const pid = Number(b.product_id || b.id || 0);
+      const prod = pid ? store.getProductById(pid) : null;
+      if (prod && prod.user_id) store.message(prod.user_id, '有买家提醒您补充库存', '您的账号「' + prod.name + '」库存不足，请及时补充。');
+      return ok({ remain: 3 }, '已提醒号主');
+    }
+    if (p === '/xilumarket.product/negotiate_owner_quota' && method === 'GET') {
+      return ok({ quota: 5, total: 5, used: 0, remain: 5 });
+    }
+    if (p === '/xilumarket.owner_online_consult/negotiate_meta' && method === 'GET') {
+      const pid = Number(q.get('product_id') || 0);
+      const prod = pid ? store.getProductById(pid) : null;
+      return ok({ enabled: 1, can_negotiate: 1, product_id: pid, discount_min: 80, discount_max: 100, current_price: prod ? yuan(prod.price_cents) : '0.00', scripts: [] });
+    }
+    if (p === '/xilumarket.owner_online_consult/scripts' && method === 'GET') {
+      return ok({ list: [
+        { id: 1, title: '咨询能否优惠', content: '您好，请问这个账号租金可以优惠一点吗？' },
+        { id: 2, title: '咨询账号档期', content: '您好，请问这个账号现在可以租吗？' },
+        { id: 3, title: '咨询库存情况', content: '您好，请问账号内纯币和消耗品数量准确吗？' }
+      ] });
+    }
+    if (p === '/xilumarket.owner_online_consult/preview_negotiate' && (method === 'GET' || method === 'POST')) {
+      const src = method === 'GET' ? { product_id: q.get('product_id'), discount_rate: q.get('discount_rate') } : b;
+      const pid = Number(src.product_id || src.id || 0);
+      const prod = pid ? store.getProductById(pid) : null;
+      const rate = Math.min(100, Math.max(80, Number(src.discount_rate || 100) || 100));
+      const base = prod ? Number(prod.price_cents || 0) : 0;
+      const price = Math.round(base * rate / 100);
+      return ok({ price: yuan(price), salesprice: yuan(price), discount_rate: String(rate), original_price: yuan(base), max_discount: 80, can_submit: 1 });
+    }
+    if ((p === '/xilumarket.owner_online_consult/submit_negotiate' || p === '/xilumarket.owner_online_consult/respond') && method === 'POST') {
+      const pid = Number(b.product_id || 0);
+      const prod = pid ? store.getProductById(pid) : null;
+      if (prod && prod.user_id) store.message(prod.user_id, '收到议价申请', '有用户对账号「' + prod.name + '」提交了议价申请（折扣 ' + (b.discount_rate || b.rate || '') + '%），请及时处理。');
+      return ok({ id: Date.now(), status: 'pending' }, p.indexOf('respond') !== -1 ? '已回复' : '议价申请已提交');
+    }
+    if (p === '/xilumarket.game_account_import/qr_create' && method === 'POST') {
+      const sid = 'imp_' + crypto.randomBytes(12).toString('hex');
+      const now = nowStr();
+      qr('INSERT INTO game_import_sessions(session_id,user_id,type,status,created_at,updated_at) VALUES(?,?,?,?,?,?)', sid, user.id, String(b.type || 'qq'), 'pending', now, now);
+      return ok({ session_id: sid, qr_code: 'https://dlwl.zlczg.com/favicon.png', qr_url: '/favicon.png', url: '/favicon.png', status: 'pending', expires_in: 300 });
+    }
+    if (p === '/xilumarket.game_account_import/qr_poll' && method === 'GET') {
+      const sid = String(q.get('session_id') || '');
+      const row = q1('SELECT * FROM game_import_sessions WHERE session_id=?', sid);
+      if (!row) return fail('二维码已过期，请重新获取');
+      return ok({ session_id: sid, status: row.status || 'pending', expired: false });
+    }
+
+    /* ================= 俱乐部 / 银行 / 地区 / 售后配置 ================= */
+    if (p === '/xilumarket.club_apply/config' && method === 'GET') {
+      return ok({
+        hero_title: '俱乐部入驻', hero_subtitle: '提供专属服务及权益，与平台共建优质生态', deposit_amount: 5000,
+        conditions: ['入驻俱乐部需保证旗下打手均已成年，且在俱乐部已缴纳押金', '需要向平台提供企业名称、俱乐部名称、旗下打手人数、联系方式', '需缴纳俱乐部保证金，并与平台签署合作协议（电子签）'],
+        benefits: [
+          { title: '专属流量扶持', desc: '入驻俱乐部可获得平台推荐位与曝光资源' },
+          { title: '俱乐部管理工具', desc: '打手管理、订单协同与数据看板一站式支持' },
+          { title: '平台客服协同', desc: '售后申诉、纠纷处理优先接入平台客服团队' },
+          { title: '合作权益保障', desc: '签署电子合作协议，保证金机制保障双方权益' }
+        ],
+        benefit_options: [{ value: 1, label: '免押' }, { value: 2, label: '服务费优惠' }, { value: 3, label: '额外收益' }],
+        steps: [
+          { key: 'submit', title: '提交申请', desc: '填写企业及俱乐部信息并提交入驻申请' },
+          { key: 'review', title: '平台审核', desc: '平台将在 1-3 个工作日内完成资质审核' },
+          { key: 'pay', title: '缴纳保证金', desc: '审核通过后缴纳保证金并签署电子合作协议' },
+          { key: 'done', title: '入驻成功', desc: '开通俱乐部管理后台，享受专属权益' }
+        ]
+      });
+    }
+    if (p === '/xilumarket.club_apply/my' && method === 'GET') {
+      const row = q1('SELECT * FROM club_applies WHERE user_id=? ORDER BY id DESC LIMIT 1', user.id);
+      if (!row) return ok({ applied: 0, status: '', can_apply: 1 });
+      const statusText = row.status === 'approved' ? '已通过' : row.status === 'rejected' ? '已驳回' : '审核中';
+      return ok({ applied: 1, id: row.id, status: row.status, status_text: statusText, can_apply: row.status === 'rejected' ? 1 : 0, company_name: row.company_name, club_name: row.club_name, player_count: row.player_count, contact: row.contact, contact_mobile: row.contact_mobile, benefit_type: row.benefit_type, remark: row.remark, created_at: row.created_at });
+    }
+    if (p === '/xilumarket.club_apply/submit' && method === 'POST') {
+      const companyName = String(b.company_name || b.company || '').trim();
+      const clubName = String(b.club_name || b.club || '').trim();
+      const contact = String(b.contact || b.contact_name || '').trim();
+      const contactMobile = String(b.contact_mobile || b.mobile || b.phone || '').trim();
+      const playerCount = Math.max(0, Number(b.player_count || b.playerCount || 0) || 0);
+      if (!companyName) return fail('请填写企业名称');
+      if (!clubName) return fail('请填写俱乐部名称');
+      if (!contact) return fail('请填写联系人');
+      if (!/^1[3-9]\d{9}$/.test(contactMobile)) return fail('请填写正确的联系手机号');
+      const pending = q1("SELECT id FROM club_applies WHERE user_id=? AND status='pending'", user.id);
+      if (pending) return fail('您已有审核中的入驻申请，请耐心等待');
+      const now = nowStr();
+      qr('INSERT INTO club_applies(user_id,company_name,club_name,player_count,contact,contact_mobile,benefit_type,remark,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        user.id, companyName, clubName, playerCount, contact, contactMobile, Number(b.benefit_type || 0) || 0, String(b.remark || ''), 'pending', now, now);
+      store.audit('俱乐部入驻申请', clubName, companyName + ' / ' + contact + ' ' + contactMobile);
+      return ok({ status: 'pending' }, '申请已提交，请等待平台审核');
+    }
+    if (p === '/xilumarket.bank_code/lists' && method === 'GET') {
+      const kw = String(q.get('keyword') || q.get('q') || '').trim().toLowerCase();
+      const list = kw ? BANKS.filter((x) => x.name.toLowerCase().includes(kw) || x.code.toLowerCase().includes(kw)) : BANKS;
+      return ok(list);
+    }
+    if (p === '/xilumarket.common/area_tree' && method === 'GET') {
+      const cached = readCachedGet('/xilumarket.common/area_tree');
+      if (Array.isArray(cached) && cached.length) return ok(cached);
+      return ok([
+        { id: 1, name: '北京市', childlist: [{ id: 101, name: '北京市', childlist: [{ id: 10101, name: '朝阳区' }, { id: 10102, name: '海淀区' }, { id: 10103, name: '东城区' }] }] },
+        { id: 2, name: '上海市', childlist: [{ id: 201, name: '上海市', childlist: [{ id: 20101, name: '浦东新区' }, { id: 20102, name: '徐汇区' }, { id: 20103, name: '静安区' }] }] },
+        { id: 3, name: '广东省', childlist: [{ id: 301, name: '广州市', childlist: [{ id: 30101, name: '天河区' }, { id: 30102, name: '越秀区' }] }, { id: 302, name: '深圳市', childlist: [{ id: 30201, name: '南山区' }, { id: 30202, name: '福田区' }] }] },
+        { id: 4, name: '浙江省', childlist: [{ id: 401, name: '杭州市', childlist: [{ id: 40101, name: '西湖区' }, { id: 40102, name: '滨江区' }] }] },
+        { id: 5, name: '四川省', childlist: [{ id: 501, name: '成都市', childlist: [{ id: 50101, name: '武侯区' }, { id: 50102, name: '锦江区' }] }] }
+      ]);
+    }
+    if (p === '/xilumarket.common/aftersale_config' && method === 'GET') {
+      return ok(AFTERSALE_CONFIG);
+    }
+
+    /* ================= 订单物流 / 消耗品 / 售后 / 申诉 / 支付 ================= */
+    function orderForUser(oid, allowSeller) {
+      const o = q1('SELECT * FROM orders WHERE id=?', Number(oid) || 0);
+      if (!o) return null;
+      if (Number(o.user_id) !== Number(user.id) && !(allowSeller && Number(o.seller_user_id) === Number(user.id)) && !user.is_admin) return null;
+      return o;
+    }
+    if (p === '/xilumarket.order/express_company' && (method === 'POST' || method === 'GET')) return ok(EXPRESS_COMPANIES);
+    if (p === '/xilumarket.order/send_address' && method === 'POST') {
+      const o = orderForUser(b.order_id || b.id, true);
+      if (!o) return fail('订单不存在或无权操作');
+      if (Number(o.state) !== 1 && Number(o.state) !== 20) return fail('当前订单不可发货');
+      const cred = JSON.stringify({ account: b.account || '', password: b.password || '', address: b.address || '', note: b.remark || '' });
+      qr('UPDATE orders SET credentials=?, state=CASE WHEN state=1 THEN 2 ELSE state END, order_status=CASE WHEN order_status=1 THEN 2 ELSE order_status END, freight_status=2, updated_at=? WHERE id=?', cred, nowStr(), o.id);
+      store.audit('订单发货', o.order_no, '号主已提交发货信息');
+      store.message(o.user_id, '号主已发货', '订单 ' + o.order_no + ' 号主已提交账号交付信息，请及时查看。');
+      return ok(null, '发货成功');
+    }
+    if (p === '/xilumarket.order/send_freight' && method === 'POST') {
+      const o = orderForUser(b.order_id || b.id, true);
+      if (!o) return fail('订单不存在或无权操作');
+      if (Number(o.state) !== 1 && Number(o.state) !== 20) return fail('当前订单不可发货');
+      const comp = EXPRESS_COMPANIES.find((x) => Number(x.id) === Number(b.express_company_id || 0));
+      const no = String(b.express_no || '').trim();
+      if (!comp) return fail('请选择物流公司');
+      if (!no) return fail('请填写物流单号');
+      const cred = JSON.stringify({ express_company: comp.name, express_no: no });
+      qr('UPDATE orders SET credentials=?, state=CASE WHEN state=1 THEN 2 ELSE state END, order_status=CASE WHEN order_status=1 THEN 2 ELSE order_status END, freight_status=2, updated_at=? WHERE id=?', cred, nowStr(), o.id);
+      store.audit('订单发货', o.order_no, comp.name + ' ' + no);
+      return ok(null, '发货成功');
+    }
+    if (p === '/xilumarket.order/order_consumption' && method === 'GET') {
+      const oid = Number(q.get('order_id') || q.get('id') || 0);
+      const o = orderForUser(oid, true);
+      if (!o) return fail('订单不存在或无权查看');
+      const fields = CONSUMPTION_FIELDS.map((f) => Object.assign({}, f));
+      const saved = q1('SELECT * FROM order_consumptions WHERE order_id=?', oid);
+      let existing = [];
+      if (saved) { try { existing = JSON.parse(saved.detail || '[]'); } catch (e) {} }
+      return ok({ fields: fields, list: fields, items: fields, deposit_detail: Array.isArray(existing) ? existing : [], order_no: o.order_no });
+    }
+    if (p === '/xilumarket.order/addExtraConsumption' && method === 'POST') {
+      const oid = Number(b.order_id || b.id || 0);
+      const o = orderForUser(oid, false);
+      if (!o) return fail('订单不存在或无权操作');
+      if (Number(o.state) !== 20) return fail('当前订单不可重复填写消耗信息');
+      const detail = Array.isArray(b.deposit_detail) ? b.deposit_detail : (Array.isArray(b.detail) ? b.detail : []);
+      const map = {};
+      for (const d of detail) { if (d && d.key) map[d.key] = d.value; }
+      const cost = packageCost(map);
+      const now = nowStr();
+      const priceCents = Math.round(Number(cost.price) * 100);
+      qr('INSERT INTO order_consumptions(order_id,detail,price_cents,created_at,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET detail=excluded.detail, price_cents=excluded.price_cents, updated_at=excluded.updated_at',
+        oid, JSON.stringify(detail), priceCents, now, now);
+      qr('UPDATE orders SET state=26, order_status=26, updated_at=? WHERE id=?', now, oid);
+      store.message(o.seller_user_id || 0, '买家已提交消耗信息', '订单 ' + o.order_no + ' 买家已提交消耗信息，消耗金额 ¥' + cost.price + '，请确认。');
+      store.audit('提交消耗信息', o.order_no, '消耗金额 ¥' + cost.price);
+      return ok({ price: cost.price, order_status: 26 }, '提交成功');
+    }
+    if (p === '/xilumarket.Recovery/create_order_response' && method === 'POST') {
+      const oid = Number(b.orderid || b.order_id || b.id || 0);
+      const o = orderForUser(oid, true);
+      if (!o) return fail('订单不存在或无权操作');
+      return ok({ response_id: o.id, id: o.id, order_no: o.order_no });
+    }
+    if (p === '/xilumarket.pay/payOrderResponse' && method === 'POST') {
+      const oid = Number(b.response_id || b.order_id || b.id || 0);
+      const o = orderForUser(oid, true);
+      if (!o) return fail('订单不存在或无权操作');
+      const payType = Number(b.pay_type || 0);
+      if (payType === 3 || payType === 0) {
+        const r = store.payOrder(user, oid, 3);
+        if (!r.ok) return fail(r.msg);
+        return ok({ paid: true, pay_status: 1, need_pay: 0, order_no: o.order_no }, '支付成功');
+      }
+      const proto = String(req.headers['x-forwarded-proto'] || ((req.socket && req.socket.encrypted) ? 'https' : 'http')).split(',')[0].trim();
+      const host = String(req.headers['host'] || 'dlwl.zlczg.com');
+      const payUrl = proto + '://' + host + '/pay-manual?order_no=' + encodeURIComponent(o.order_no);
+      return ok({ paid: false, need_pay: 1, pay_status: 0, payUrl: payUrl, pay_url: payUrl, payData: payUrl, payDataType: 'payurl', order_no: o.order_no, pay_price: yuan(o.pay_cents) });
+    }
+    if (p === '/xilumarket.aftersale/agree_apply' && method === 'POST') {
+      const oid = Number(b.order_id || b.id || 0);
+      const o = orderForUser(oid, true);
+      if (!o) return fail('订单不存在或无权操作');
+      const now = nowStr();
+      const ex = q1('SELECT * FROM aftersales WHERE order_id=? ORDER BY id DESC LIMIT 1', oid);
+      if (ex) qr("UPDATE aftersales SET status='agreed', updated_at=? WHERE id=?", now, ex.id);
+      else qr("INSERT INTO aftersales(order_id,user_id,type,reason,content,amount_cents,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)", oid, user.id, 'agree', String(b.reason || ''), String(b.content || ''), Number(o.pay_cents || 0), 'agreed', now, now);
+      return ok(null, '已同意售后申请');
+    }
+    if (p === '/xilumarket.aftersale/refuse' && method === 'POST') {
+      const oid = Number(b.order_id || b.id || 0);
+      const o = orderForUser(oid, true);
+      if (!o) return fail('订单不存在或无权操作');
+      const now = nowStr();
+      const ex = q1('SELECT * FROM aftersales WHERE order_id=? ORDER BY id DESC LIMIT 1', oid);
+      const why = String(b.refuse_content || b.remark || b.reason || '');
+      if (ex) qr("UPDATE aftersales SET status='refused', remark=?, updated_at=? WHERE id=?", why, now, ex.id);
+      else qr("INSERT INTO aftersales(order_id,user_id,type,reason,status,remark,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)", oid, user.id, 'refuse', String(b.reason || ''), 'refused', why, now, now);
+      store.message(o.user_id, '售后申请被拒绝', '订单 ' + o.order_no + ' 的售后申请已被拒绝' + (why ? '，原因：' + why : '。'));
+      return ok(null, '操作成功');
+    }
+    if (p === '/xilumarket.aftersale/refund' && method === 'POST') {
+      const asId = Number(b.aftersale_id || b.id || 0);
+      let row = asId ? q1('SELECT * FROM aftersales WHERE id=?', asId) : null;
+      if (!row && b.order_id) row = q1('SELECT * FROM aftersales WHERE order_id=? ORDER BY id DESC LIMIT 1', Number(b.order_id));
+      let o = row ? q1('SELECT * FROM orders WHERE id=?', row.order_id) : q1('SELECT * FROM orders WHERE id=?', Number(b.order_id || 0));
+      if (!o) return fail('售后信息错误');
+      if (Number(o.seller_user_id) !== Number(user.id) && !user.is_admin) return fail('无权操作该订单');
+      if (Number(o.state) !== 5 && Number(o.refund_status) === 2) return fail('该订单已退款');
+      const now = nowStr();
+      const refundCents = Number(o.pay_cents || 0);
+      if (Number(o.pay_status) > 0 && refundCents > 0) {
+        const already = q1("SELECT COUNT(*) AS c FROM wallet_logs WHERE order_id=? AND kind='refund'", o.id);
+        if (!already || !Number(already.c)) store.adjustBalance(o.user_id, refundCents, 'refund', 1, '订单退款 · ' + o.order_no, o.id, o.order_no);
+      }
+      qr('UPDATE orders SET state=6, order_status=6, refund_status=2, updated_at=? WHERE id=?', now, o.id);
+      if (row) qr("UPDATE aftersales SET status='refunded', updated_at=? WHERE id=?", now, row.id);
+      else qr("INSERT INTO aftersales(order_id,user_id,type,amount_cents,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", o.id, o.user_id, 'refund', refundCents, 'refunded', now, now);
+      store.audit('订单退款', o.order_no, '退款 ¥' + yuan(refundCents));
+      store.message(o.user_id, '订单已退款', '订单 ' + o.order_no + ' 已完成退款 ¥' + yuan(refundCents) + '，请注意查收。');
+      return ok(null, '操作成功');
+    }
+    if (p === '/xilumarket.aftersale/refuse_consumption' && method === 'POST') {
+      const oid = Number(b.order_id || b.id || 0);
+      const o = orderForUser(oid, true);
+      if (!o) return fail('订单不存在或无权操作');
+      const why = String(b.refuse_content || b.remark || '').trim();
+      if (!why) return fail('请填写拒绝原因');
+      qr("UPDATE orders SET state=20, order_status=20, remark=?, updated_at=? WHERE id=?", (o.remark ? o.remark + ' | ' : '') + '拒绝消耗结算：' + why, nowStr(), oid);
+      store.message(o.user_id, '号主拒绝消耗信息', '订单 ' + o.order_no + ' 号主拒绝了您提交的消耗信息，原因：' + why);
+      return ok(null, '操作成功');
+    }
+    if (p === '/xilumarket.appeal/before_appeal' && method === 'GET') {
+      const oid = Number(q.get('order_id') || 0);
+      const o = orderForUser(oid, true);
+      if (!o) return fail('订单不存在或无权查看');
+      const prod = { id: o.product_id || o.id, product_name: o.product_name || '账号租赁', product_spec: o.game || '', image: o.image || '', thumb_image: o.image || '', price: yuan(o.rent_cents), pay_price: yuan(o.pay_cents) };
+      return ok({ order_product: [prod], pay_price: yuan(o.rent_cents), total_price: yuan(o.pay_cents), order_no: o.order_no, state: Number(o.state), course: Number(q.get('course') || 1) });
+    }
+    if (p === '/xilumarket.appeal/appeal' && method === 'POST') {
+      const oid = Number(b.order_id || 0);
+      const o = oid ? q1('SELECT * FROM orders WHERE id=?', oid) : null;
+      if (o && Number(o.user_id) !== Number(user.id) && Number(o.seller_user_id) !== Number(user.id) && !user.is_admin) return fail('无权操作该订单');
+      const reason = String(b.reason || '').trim();
+      const content = String(b.appeal_content || b.content || '').trim();
+      if (!reason) return fail('请选择申诉原因');
+      if (!content) return fail('请填写申诉说明');
+      if (content.length > 600) return fail('说明限制600字');
+      const images = Array.isArray(b.images) ? b.images.join(',') : String(b.images || '');
+      const now = nowStr();
+      qr('INSERT INTO appeals(user_id,order_id,order_product_id,course,reason,content,images,price,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        user.id, oid, Number(b.order_product_id || 0) || 0, Number(b.course || 1) || 1, reason, content, images.slice(0, 2000), String(b.price || ''), 'pending', now, now);
+      store.audit('提交申诉', o ? o.order_no : ('订单 ' + oid), reason + '：' + content.slice(0, 80));
+      if (o) store.message(o.seller_user_id || 0, '订单收到申诉', '订单 ' + o.order_no + ' 收到申诉：' + reason + '，客服将尽快介入处理。');
+      return ok({ id: Number(q1('SELECT MAX(id) AS id FROM appeals').id) }, '申诉已提交，客服将尽快处理');
+    }
+
+    /* ================= 跑刀代练（dai） ================= */
+    if (p.indexOf('/xilumarket.dai/') === 0) {
+      const act = p.slice('/xilumarket.dai/'.length);
+      const daiAuthNeeded = !['config', 'categories', 'boost_options', 'entry_config', 'entry_notice', 'entry_requirements', 'store_rule_config'].includes(act);
+      if (daiAuthNeeded && !user) return fail('请先登录', 401);
+      const uid = user ? user.id : 0;
+      const daiOrder = (id) => {
+        const oid = Number(id || 0);
+        const row = oid ? q1('SELECT * FROM dai_orders WHERE id=?', oid) : null;
+        if (!row) return null;
+        if (Number(row.user_id) !== uid && Number(row.player_id) !== uid && !(user && user.is_admin)) return null;
+        return row;
+      };
+      if (act === 'config' && method === 'GET') return ok(DAI_CONFIG);
+      if (act === 'categories' && method === 'GET') return ok(DAI_CATEGORIES);
+      if (act === 'boost_options' && method === 'GET') {
+        return ok({ enabled: 1, min_amount: 10, coin_price: 5, service_fee_rate: 0, categories: DAI_CATEGORIES,
+          coin_options: [10, 20, 50, 100, 200, 500].map((x) => ({ value: x, label: x + 'm 哈夫币', price: (x * 5).toFixed(2) })),
+          time_options: [{ value: 'now', label: '立即开始' }, { value: 'appoint', label: '预约时间' }],
+          zones: [{ value: 'pc', label: '端游' }, { value: 'mobile', label: '手游' }],
+          notice: DAI_CONFIG.notice, rules: DAI_CONFIG.rule });
+      }
+      if (act === 'entry_config' && method === 'GET') {
+        return ok({ enabled: 1, entry_enabled: 1, title: '跑手入驻', notice: '完成入驻审核并通过考核后即可接单', deposit_amount: '0.00', need_deposit: 0,
+          requirements: ['年满 18 周岁并完成实名认证', '具备三角洲行动游戏经验', '同意跑手服务协议'], player_classes: DAI_CONFIG.player_classes,
+          classes: DAI_CONFIG.player_classes, rules: DAI_CONFIG.rule, active_entry: user ? q1('SELECT * FROM dai_entries WHERE user_id=? ORDER BY id DESC LIMIT 1', uid) : null, is_player: user ? !!q1('SELECT user_id FROM dai_players WHERE user_id=?', uid) : false });
+      }
+      if (act === 'entry_notice' && method === 'GET') {
+        return ok({ title: '跑手入驻须知', content: '欢迎申请成为东来网络跑刀代练跑手。请确保已满 18 周岁并完成实名认证，接单后请按约定时间完成代练任务，严禁使用外挂或违规操作。' });
+      }
+      if (act === 'entry_requirements' && method === 'GET') {
+        return ok({ title: '考核要求', requirements: ['完成实名认证', '熟悉三角洲行动地图与跑刀路线', '通过平台规则考核'], pass_score: 80, questions: [] });
+      }
+      if (act === 'entry_my' && method === 'GET') {
+        const eid = Number(q.get('entry_id') || 0);
+        const row = eid ? q1('SELECT * FROM dai_entries WHERE id=? AND user_id=?', eid, uid) : q1('SELECT * FROM dai_entries WHERE user_id=? ORDER BY id DESC LIMIT 1', uid);
+        if (!row) return ok(null);
+        const onboard = q1('SELECT * FROM dai_onboard WHERE user_id=?', uid);
+        return ok(Object.assign({ id: row.id, entry_id: row.id, user_id: row.user_id, player_class: row.player_class, player_class_text: row.player_class === 'B' ? '金牌跑手' : '普通跑手', game_zone: row.game_zone, status: row.status, pay_status: row.pay_status, pay_fee: '0.00', active: 1, onboard: onboard || null }, JSON.parse(row.data || '{}')));
+      }
+      if (act === 'entry_apply' && method === 'POST') {
+        const cls = String(b.player_class || 'A').toUpperCase() === 'B' ? 'B' : 'A';
+        const zone = ['pc', 'mobile', 'both'].includes(b.game_zone) ? b.game_zone : 'pc';
+        const now = nowStr();
+        const r = qr('INSERT INTO dai_entries(user_id,player_class,game_zone,real_name,mobile,idcard_no,status,pay_status,data,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+          uid, cls, zone, String(b.real_name || ''), String(b.mobile || (user && user.mobile) || ''), String(b.idcard_no || ''), 'approved', 1, JSON.stringify(b), now, now);
+        const eid = Number(r.lastInsertRowid);
+        if (!q1('SELECT user_id FROM dai_players WHERE user_id=?', uid)) qr('INSERT INTO dai_players(user_id,player_class,game_zone,status,rating,order_count,skills,updated_at) VALUES(?,?,?,?,?,?,?,?)', uid, cls, zone, 'idle', 5, 0, '[]', now);
+        else qr('UPDATE dai_players SET player_class=?, game_zone=?, updated_at=? WHERE user_id=?', cls, zone, now, uid);
+        if (!q1('SELECT user_id FROM dai_onboard WHERE user_id=?', uid)) qr("INSERT INTO dai_onboard(user_id,deposit_paid,sign_fee_paid,cheat_fee_paid,status,data,updated_at) VALUES(?,?,?,?,?,?,?)", uid, 0, 0, 0, 'online', '{}', now);
+        store.audit('跑手入驻申请', (user.nickname || user.mobile) + '（ID ' + uid + '）', '类型 ' + cls + ' 区域 ' + zone);
+        return ok({ id: eid, entry_id: eid, status: 'approved', player_class: cls, game_zone: zone, active: 1 }, '申请已通过，欢迎加入跑手团队');
+      }
+      if (act === 'entry_records' && method === 'GET') {
+        const { page, per, offset } = pageArgs(q, 10);
+        const total = Number((q1('SELECT COUNT(*) AS c FROM dai_entries WHERE user_id=?', uid) || {}).c) || 0;
+        const rows = qa('SELECT * FROM dai_entries WHERE user_id=? ORDER BY id DESC LIMIT ? OFFSET ?', uid, per, offset).map((r) => ({ id: r.id, entry_id: r.id, player_class: r.player_class, game_zone: r.game_zone, status: r.status, status_text: r.status === 'approved' ? '已通过' : '审核中', created_at: r.created_at }));
+        return ok(rawPage(rows, total, page, per));
+      }
+      if (act === 'entry_dual_zone' && method === 'POST') return ok({ found: false, is_player: false, players: [] });
+      if (act === 'entry_exam_hall' && method === 'GET') return ok(rawPage([], 0, 1, 10));
+      if (act === 'entry_exam_mine' && method === 'GET') return ok(rawPage([], 0, 1, 10));
+      if (act === 'entry_exam_grab' && method === 'POST') return ok({ entry_id: Number(b.entry_id || 0), status: 'grabbed' }, '接取成功');
+      if (act === 'entry_train_finish' && method === 'POST') return ok({ entry_id: Number(b.entry_id || 0), status: 'finished' }, '确认成功');
+      if (act === 'entry_pay' && method === 'POST') {
+        const eid = Number(b.entry_id || b.id || 0);
+        if (eid) qr('UPDATE dai_entries SET pay_status=1, status=?, updated_at=? WHERE id=? AND user_id=?', 'approved', nowStr(), eid, uid);
+        return ok({ paid: true, pay_status: 1, need_pay: 0, entry_id: eid }, '支付成功');
+      }
+      if (act === 'onboard_status' && method === 'GET') return ok(onBoardView(user));
+      if (act === 'deposit_pay' && method === 'POST') {
+        const pid = Number(b.player_id || 0) || uid;
+        const now = nowStr();
+        if (!q1('SELECT user_id FROM dai_onboard WHERE user_id=?', uid)) qr("INSERT INTO dai_onboard(user_id,deposit_paid,sign_fee_paid,cheat_fee_paid,status,data,updated_at) VALUES(?,?,?,?,?,?,?)", uid, 1, 0, 0, 'online', '{}', now);
+        else qr('UPDATE dai_onboard SET deposit_paid=1, updated_at=? WHERE user_id=?', now, uid);
+        return ok({ paid: true, deposit_paid: 1, pay_status: 1, need_pay: 0, player_id: pid }, '支付成功');
+      }
+      if (act === 'onboard_fee_pay' && method === 'POST') {
+        const now = nowStr();
+        const field = b.fee_type === 'cheat' ? 'cheat_fee_paid' : 'sign_fee_paid';
+        if (!q1('SELECT user_id FROM dai_onboard WHERE user_id=?', uid)) qr("INSERT INTO dai_onboard(user_id,deposit_paid,sign_fee_paid,cheat_fee_paid,status,data,updated_at) VALUES(?,?,?,?,?,?,?)", uid, 0, field === 'sign_fee_paid' ? 1 : 0, field === 'cheat_fee_paid' ? 1 : 0, 'online', '{}', now);
+        else qr('UPDATE dai_onboard SET ' + field + '=1, updated_at=? WHERE user_id=?', now, uid);
+        return ok({ paid: true, sign_fee_paid: 1, cheat_fee_paid: 1, pay_status: 1, need_pay: 0, player_id: Number(b.player_id || 0) || uid }, '支付成功');
+      }
+      if (act === 'store_rule_config' && method === 'GET') return ok({ enabled: 1, title: '店铺规则考核', rules: '请认真阅读平台跑手规则后开始考核。', pass_score: 80, questions: [] });
+      if (act === 'store_rule_start' && method === 'POST') return ok({ exam_id: 1, questions: [], title: '店铺规则考核' }, '考核已开始');
+      if (act === 'store_rule_submit' && method === 'POST') return ok({ passed: 1, score: 100, exam_id: Number(b.exam_id || 1) }, '考核通过');
+      if (act === 'exit_shop_status' && method === 'GET') return ok({ can_apply: 1, status: 'none', pending: 0 });
+      if (act === 'exit_shop_apply' && method === 'POST') {
+        const reason = String(b.reason || '').trim();
+        if (!reason) return fail('请填写退店原因');
+        return ok({ status: 'pending' }, '退店申请已提交，请等待审核');
+      }
+      if (act === 'agreement_current' && method === 'GET') return ok({ id: 1, title: '跑手服务协议', version: '2026-01', content: '欢迎成为东来网络跑刀代练跑手。您应保证不使用外挂、不恶意消耗账号资产、按约定时间完成代练任务，并遵守平台各项规则。', required: 1 });
+      if (act === 'agreement_sign' && method === 'POST') {
+        if (!String(b.agreement_video_url || '').trim()) return fail('请先上传本人协议确认视频');
+        return ok({ signed: 1, status: 'signed', agreement_id: Number(b.agreement_id || 1), signed_at: nowStr() }, '签署成功');
+      }
+      if (act === 'boost_quote' && method === 'POST') {
+        const qty = Number(b.gold_coin || b.coin || b.amount_m || b.coin_wan || b.quantity || 10) || 10;
+        let price = Number(b.price || 0);
+        if (!(price > 0)) price = Math.max(10, Math.round(qty * 5 * 100) / 100);
+        const money = price.toFixed(2);
+        return ok({ price: money, amount: money, pay_price: money, total_price: money, service_fee: '0.00', deposit: '0.00', need_pay: money, coin: qty, quote: { price: money, amount: money, total_price: money, service_fee: '0.00' } });
+      }
+      if (act === 'publish' && method === 'POST') {
+        const qty = Number(b.gold_coin || b.coin || b.amount_m || b.coin_wan || b.quantity || 10) || 10;
+        let price = Number(b.price || b.amount || 0);
+        if (!(price > 0)) price = Math.max(10, Math.round(qty * 5 * 100) / 100);
+        const cents = Math.round(price * 100);
+        const now = nowStr();
+        let orderNo;
+        do { orderNo = 'D' + Date.now() + String(Math.floor(100 + Math.random() * 900)); } while (q1('SELECT id FROM dai_orders WHERE order_no=?', orderNo));
+        const catId = Number(b.category_id || b.service_id || 0) || 0;
+        let title = String(b.title || b.service_name || '').trim();
+        if (!title) {
+          for (const c of DAI_CATEGORIES) { for (const ch of c.children) { if (Number(ch.id) === catId) title = c.name + ' · ' + ch.name; } if (Number(c.id) === catId) title = c.name; }
+        }
+        if (!title) title = '跑刀代练';
+        const extra = { boost_detail: Object.assign({}, b, { price: price.toFixed(2) }), title: title, remark: String(b.remark || b.note || ''), account: String(b.account || b.game_account || ''), password: String(b.password || b.game_password || ''), raw: b };
+        const r = qr("INSERT INTO dai_orders(order_no,user_id,player_id,category_id,title,service_type,game_zone,amount_cents,deposit_cents,pay_cents,status,pay_status,progress,data,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          orderNo, uid, 0, catId, title, String(b.service_type || 'boost'), String(b.game_zone || 'pc'), cents, 0, cents, 'pending', 0, '', JSON.stringify(extra), now, now);
+        const row = q1('SELECT * FROM dai_orders WHERE id=?', Number(r.lastInsertRowid));
+        const view = daiOrderView(row);
+        return ok(Object.assign({}, view, { order: view, orderInfo: view, order_info: view, need_pay: 1, pay_price: (cents / 100).toFixed(2) }), '下单成功');
+      }
+      if (act === 'pay' && method === 'POST') {
+        const row = daiOrder(b.order_id || b.id);
+        if (!row) return fail('订单不存在或无权操作');
+        if (Number(row.pay_status) > 0) return ok({ paid: true, pay_status: 1, need_pay: 0, order_id: row.id }, '订单已支付');
+        const payType = Number(b.pay_type || 0);
+        if (payType === 3 || payType === 0) {
+          const payCents = Number(row.pay_cents || 0);
+          if (payCents > 0) {
+            const r = store.adjustBalance(uid, -payCents, 'dai_pay', 0, '跑刀代练订单支付 · ' + row.order_no, 0, row.order_no);
+            if (!r.ok) return fail('余额不足，请先充值或选择其他支付方式');
+          }
+          qr("UPDATE dai_orders SET pay_status=1, status='paid', updated_at=? WHERE id=?", nowStr(), row.id);
+          return ok({ paid: true, pay_status: 1, need_pay: 0, order_id: row.id, order_no: row.order_no }, '支付成功');
+        }
+        const proto = String(req.headers['x-forwarded-proto'] || ((req.socket && req.socket.encrypted) ? 'https' : 'http')).split(',')[0].trim();
+        const host = String(req.headers['host'] || 'dlwl.zlczg.com');
+        const payUrl = proto + '://' + host + '/pay-manual?order_no=' + encodeURIComponent(row.order_no) + '&dai=1';
+        return ok({ paid: false, need_pay: 1, pay_status: 0, payUrl: payUrl, pay_url: payUrl, payData: payUrl, order_no: row.order_no, pay_price: yuan(row.pay_cents), order_id: row.id });
+      }
+      if (act === 'detail' && method === 'GET') {
+        const row = daiOrder(q.get('order_id') || q.get('id'));
+        if (!row) return fail('订单不存在或无权查看');
+        const view = daiOrderView(row);
+        return ok(Object.assign({}, view, { order: view, orderInfo: view, order_info: view }));
+      }
+      if (act === 'my_orders' && method === 'GET') {
+        const { page, per, offset } = pageArgs(q, 10);
+        const total = Number((q1('SELECT COUNT(*) AS c FROM dai_orders WHERE user_id=?', uid) || {}).c) || 0;
+        const rows = qa('SELECT * FROM dai_orders WHERE user_id=? ORDER BY id DESC LIMIT ? OFFSET ?', uid, per, offset).map(daiOrderView);
+        return ok(rawPage(rows, total, page, per));
+      }
+      if (act === 'hall' && method === 'GET') {
+        const { page, per, offset } = pageArgs(q, 10);
+        const total = Number((q1("SELECT COUNT(*) AS c FROM dai_orders WHERE pay_status=1 AND status='paid'") || {}).c) || 0;
+        const rows = qa("SELECT * FROM dai_orders WHERE pay_status=1 AND status='paid' ORDER BY id DESC LIMIT ? OFFSET ?", per, offset).map(daiOrderView);
+        return ok(rawPage(rows, total, page, per));
+      }
+      if (act === 'taken' && method === 'GET') {
+        const { page, per, offset } = pageArgs(q, 10);
+        const total = Number((q1("SELECT COUNT(*) AS c FROM dai_orders WHERE player_id=? OR (pay_status=1 AND status IN ('grabbing','doing'))", uid) || {}).c) || 0;
+        const rows = qa("SELECT * FROM dai_orders WHERE player_id=? OR (pay_status=1 AND status IN ('grabbing','doing')) ORDER BY id DESC LIMIT ? OFFSET ?", uid, per, offset).map(daiOrderView);
+        return ok(rawPage(rows, total, page, per));
+      }
+      if (act === 'players' && method === 'GET') {
+        const rows = qa('SELECT p.*, u.nickname, u.avatar FROM dai_players p LEFT JOIN users u ON u.id=p.user_id ORDER BY p.rating DESC, p.order_count DESC LIMIT 100');
+        return ok(rows.map((p) => ({ user_id: p.user_id, id: p.user_id, nickname: p.nickname || ('跑手' + p.user_id), avatar: p.avatar || '', player_class: p.player_class, player_class_text: p.player_class === 'B' ? '金牌跑手' : '普通跑手', game_zone: p.game_zone, status: p.status, rating: p.rating, order_count: p.order_count })));
+      }
+      if (act === 'assign_player_list' && method === 'GET') {
+        const { page, per, offset } = pageArgs(q, 10);
+        const cls = String(q.get('player_class') || '').trim();
+        const kw = String(q.get('keyword') || '').trim();
+        let rows = qa('SELECT p.*, u.nickname, u.avatar, u.mobile FROM dai_players p LEFT JOIN users u ON u.id=p.user_id WHERE 1=1', ...[]);
+        if (cls) rows = rows.filter((r) => r.player_class === cls);
+        if (kw) rows = rows.filter((r) => String(r.user_id) === kw || String(r.nickname || '').includes(kw));
+        const total = rows.length;
+        const sliced = rows.slice(offset, offset + per).map((p) => ({ user_id: p.user_id, id: p.user_id, nickname: p.nickname || ('跑手' + p.user_id), avatar: p.avatar || '', player_class: p.player_class, player_class_text: p.player_class === 'B' ? '金牌跑手' : '普通跑手', game_zone: p.game_zone, status: p.status, rating: p.rating, order_count: p.order_count }));
+        return ok(Object.assign(rawPage(sliced, total, page, per), { mode: 'recommend' }));
+      }
+      if (act === 'player_profile' && method === 'GET') {
+        const pid = Number(q.get('user_id') || 0);
+        const p = q1('SELECT * FROM dai_players WHERE user_id=?', pid);
+        const u = userRow(pid);
+        if (!p && !u) return fail('打手信息不存在');
+        const done = Number((q1("SELECT COUNT(*) AS c FROM dai_orders WHERE player_id=? AND status='completed'", pid) || {}).c) || 0;
+        return ok({ player: { user_id: pid, player_class: p ? p.player_class : 'A', player_class_text: p && p.player_class === 'B' ? '金牌跑手' : '普通跑手', game_zone: p ? p.game_zone : 'pc', status: p ? p.status : 'idle', rating: p ? p.rating : 5, order_count: done, nickname: u ? u.nickname : '跑手' + pid, avatar: u ? u.avatar : '' }, stats: { order_count: done, rating: p ? p.rating : 5, good_rate: '100%' }, reviews: [] });
+      }
+      if (act === 'player_work_status' && method === 'GET') {
+        const p = q1('SELECT * FROM dai_players WHERE user_id=?', uid);
+        return ok({ status: p ? p.status : 'idle' });
+      }
+      if (act === 'player_work_status_set' && method === 'POST') {
+        const status = String(b.status || 'idle');
+        qr('UPDATE dai_players SET status=?, updated_at=? WHERE user_id=?', status, nowStr(), uid);
+        if (status === 'offline') {
+          if (!q1('SELECT user_id FROM dai_onboard WHERE user_id=?', uid)) qr("INSERT INTO dai_onboard(user_id,status,updated_at) VALUES(?,?,?)", uid, 'offline', nowStr());
+          else qr("UPDATE dai_onboard SET status='offline', updated_at=? WHERE user_id=?", nowStr(), uid);
+        } else if (q1('SELECT user_id FROM dai_onboard WHERE user_id=?', uid)) {
+          qr("UPDATE dai_onboard SET status='online', updated_at=? WHERE user_id=?", nowStr(), uid);
+        }
+        return ok({ status: status }, '状态已更新');
+      }
+      if (act === 'player_skills' && method === 'GET') {
+        const p = q1('SELECT skills FROM dai_players WHERE user_id=?', uid);
+        let skills = [];
+        try { skills = JSON.parse((p && p.skills) || '[]'); } catch (e) {}
+        return ok({ skills: skills, list: skills });
+      }
+      if (act === 'player_skills_set' && method === 'POST') {
+        const skills = Array.isArray(b.skills) ? b.skills : (Array.isArray(b.list) ? b.list : []);
+        if (!q1('SELECT user_id FROM dai_players WHERE user_id=?', uid)) qr('INSERT INTO dai_players(user_id,player_class,game_zone,status,rating,order_count,skills,updated_at) VALUES(?,?,?,?,?,?,?,?)', uid, 'A', 'pc', 'idle', 5, 0, JSON.stringify(skills), nowStr());
+        qr('UPDATE dai_players SET skills=?, updated_at=? WHERE user_id=?', JSON.stringify(skills), nowStr(), uid);
+        return ok({ skills: skills }, '技能保存成功');
+      }
+      if (act === 'player_rating_submit' && method === 'POST') {
+        const pid = Number(b.player_id || b.user_id || 0);
+        const score = Math.min(5, Math.max(1, Number(b.rating || b.score || 5) || 5));
+        if (pid) {
+          const p = q1('SELECT * FROM dai_players WHERE user_id=?', pid);
+          if (p) { const n = Number((q1("SELECT COUNT(*) AS c FROM dai_orders WHERE player_id=? AND status='completed'", pid) || {}).c) || 0; qr('UPDATE dai_players SET rating=?, updated_at=? WHERE user_id=?', ((Number(p.rating) * Math.max(1, n) + score) / (Math.max(1, n) + 1)).toFixed(2), nowStr(), pid); }
+        }
+        return ok({ rating: score }, '评价成功');
+      }
+      if (act === 'player_sms_status' && method === 'GET') return ok({ verified: 1, need_player_sms: 0, need_grab_sms: 0 });
+      if (act === 'player_sms_send' && method === 'POST') return ok({ sent: true, dev: true, expires_in: 300 }, '验证码已发送（固定 123456）');
+      if (act === 'settle_records' && method === 'GET') {
+        const { page, per, offset } = pageArgs(q, 10);
+        const total = Number((q1("SELECT COUNT(*) AS c FROM dai_orders WHERE player_id=? AND status='completed'", uid) || {}).c) || 0;
+        const rows = qa("SELECT * FROM dai_orders WHERE player_id=? AND status='completed' ORDER BY id DESC LIMIT ? OFFSET ?", uid, per, offset).map(daiOrderView);
+        return ok(rawPage(rows, total, page, per));
+      }
+      if (act === 'grab' && method === 'POST') {
+        const row = q1('SELECT * FROM dai_orders WHERE id=?', Number(b.order_id || b.id || 0));
+        if (!row) return fail('订单不存在或已被抢走');
+        if (Number(row.user_id) === uid) return fail('不能接取自己发布的订单');
+        if (Number(row.pay_status) < 1) return fail('订单尚未支付，暂不可接单');
+        if (row.player_id && Number(row.player_id) !== uid) return fail('订单已被其他跑手接取');
+        qr("UPDATE dai_orders SET player_id=?, status='doing', updated_at=? WHERE id=?", uid, nowStr(), row.id);
+        try { store.message(row.user_id, '跑手已接单', '您的跑刀代练订单 ' + row.order_no + ' 已有跑手接单，请保持联系。'); } catch (e) {}
+        return ok(daiOrderView(q1('SELECT * FROM dai_orders WHERE id=?', row.id)), '接单成功');
+      }
+      if (act === 'cancel' && method === 'POST') {
+        const row = daiOrder(b.order_id || b.id);
+        if (!row) return fail('订单不存在或无权操作');
+        if (!['pending', 'paid'].includes(row.status)) return fail('当前订单状态不可取消');
+        qr("UPDATE dai_orders SET status='cancelled', updated_at=? WHERE id=?", nowStr(), row.id);
+        if (Number(row.pay_status) > 0 && Number(row.pay_cents) > 0) {
+          const refunded = q1("SELECT COUNT(*) AS c FROM wallet_logs WHERE order_no=? AND kind='dai_refund'", row.order_no);
+          if (!refunded || !Number(refunded.c)) store.adjustBalance(row.user_id, Number(row.pay_cents), 'dai_refund', 1, '跑刀订单取消退款 · ' + row.order_no, 0, row.order_no);
+        }
+        return ok(daiOrderView(q1('SELECT * FROM dai_orders WHERE id=?', row.id)), '订单已取消');
+      }
+      if (act === 'confirm' && method === 'POST') {
+        const row = daiOrder(b.order_id || b.id);
+        if (!row) return fail('订单不存在或无权操作');
+        qr("UPDATE dai_orders SET status='completed', progress='100', updated_at=? WHERE id=?", nowStr(), row.id);
+        return ok(daiOrderView(q1('SELECT * FROM dai_orders WHERE id=?', row.id)), '已确认完成');
+      }
+      if (['start_login', 'assist_account'].includes(act) && method === 'POST') {
+        const row = daiOrder(b.order_id || b.id);
+        if (!row) return fail('订单不存在或无权操作');
+        qr("UPDATE dai_orders SET status='doing', progress=CASE WHEN progress='' THEN '已上号' ELSE progress END, updated_at=? WHERE id=?", nowStr(), row.id);
+        return ok({ order_id: row.id, status: 'doing' }, '操作成功');
+      }
+      if (act === 'progress_hourly' && method === 'POST') {
+        const row = daiOrder(b.order_id);
+        if (!row) return fail('订单不存在或无权操作');
+        const coin = Number(b.coin_wan || 0);
+        qr("UPDATE dai_orders SET progress=?, updated_at=? WHERE id=?", '已跑 ' + coin + ' 万哈夫币', nowStr(), row.id);
+        return ok({ order_id: row.id, progress: '已跑 ' + coin + ' 万哈夫币' }, '进度已提交');
+      }
+      if (act === 'progress' && method === 'POST') {
+        const row = daiOrder(b.order_id);
+        if (!row) return fail('订单不存在或无权操作');
+        const progress = typeof b.progress === 'string' ? b.progress : JSON.stringify(b.progress || '');
+        qr('UPDATE dai_orders SET progress=?, updated_at=? WHERE id=?', progress.slice(0, 500), nowStr(), row.id);
+        return ok({ order_id: row.id, progress: progress }, '进度已更新');
+      }
+      if (act === 'slot_schedule' && method === 'POST') return ok({ order_id: Number(b.order_id || 0), slots: [], scheduled: true }, '时段确认成功');
+      if (act === 'slot_confirm' && method === 'POST') return ok({ order_id: Number(b.order_id || 0), slot_index: Number(b.slot_index || 0), confirmed: true }, '确认成功');
+      if (act === 'transfer_apply' && method === 'POST') {
+        const row = daiOrder(b.order_id);
+        if (!row) return fail('订单不存在或无权操作');
+        return ok({ id: row.id, transfer_id: row.id, status: 'pending' }, '申请已提交');
+      }
+      if (act === 'transfer_fine_status' && method === 'GET') return ok({ need_pay: 0, paid: 1, fine_amount: '0.00', status: 'none' });
+      if (act === 'transfer_fine_pay' && method === 'POST') return ok({ paid: true, pay_status: 1, need_pay: 0, transfer_id: Number(b.transfer_id || 0) }, '支付成功');
+      if (act === 'appeal_apply' && method === 'POST') {
+        const row = daiOrder(b.order_id);
+        if (!row) return fail('订单不存在或无权操作');
+        return ok({ id: row.id, status: 'pending' }, '申诉已提交，客服将尽快处理');
+      }
+      if (act === 'group_aftersale_status' && method === 'GET') return ok({ applied: 0, status: 'none', order_id: Number(q.get('order_id') || 0) });
+      if (act === 'group_apply_aftersale' && method === 'POST') return ok({ ok: 1, status: 'pending', msg: '售后申请已提交' });
+      if (method === 'GET') return ok({});
+      return ok(null, '操作成功');
+    }
 
     return null;
   }

@@ -210,54 +210,6 @@
         }).catch(function () {});
     })();
 
-    // 离线版：在线客服（IM）不可用时的提示卡片与客服联系方式
-    (function offlineImNotice() {
-        var noticeId = 'offline-im-notice';
-        var info = null;
-        var dismissed = false;
-        var lastPath = window.location.pathname;
-        function escHtml(v) {
-            return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-        }
-        fetch('/api/xilumarket.common/init_config').then(function (r) { return r.json(); }).then(function (j) {
-            var c = j && j.data && j.data.config;
-            if (c) info = c;
-        }).catch(function () {});
-        function ensure() {
-            if (window.location.pathname !== lastPath) { lastPath = window.location.pathname; dismissed = false; }
-            var host = document.querySelector('[class^="native-im"], [class*=" native-im"]');
-            var existing = document.getElementById(noticeId);
-            if (!host) { if (existing) existing.remove(); return; }
-            if (existing || dismissed) return;
-            var cs = (info && info.customer_service) || '';
-            var wx = (info && info.customer_service_wechat) || '';
-            var hours = (info && info.service_hours) || '';
-            var qr = (info && info.service_qrcode) || (info && info.fighter_group_qrcode) || '';
-            var box = document.createElement('div');
-            box.id = noticeId;
-            box.setAttribute('style', 'position:fixed;inset:0;z-index:99990;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(8,22,46,.55);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);font-family:"Microsoft YaHei",system-ui,sans-serif');
-            box.innerHTML =
-                '<div style="max-width:460px;width:100%;background:#fff;border-radius:20px;padding:30px 28px;box-shadow:0 24px 60px rgba(8,22,46,.35);text-align:center">' +
-                '<div style="font-size:12px;letter-spacing:2px;color:#7a8aa5;margin-bottom:8px">DONGLAI · OFFLINE</div>' +
-                '<div style="font-size:22px;font-weight:800;color:#12264a;margin-bottom:10px">在线客服（离线版）</div>' +
-                '<p style="margin:0 0 16px;line-height:1.8;color:#4a5a75;font-size:14px">当前离线版是本地缓存快照，实时在线客服需要连接服务器，暂不可用。<br>如需帮助，请通过以下方式联系客服：</p>' +
-                (cs ? '<div style="background:#f4f8ff;border:1px solid #dbe7fb;border-radius:12px;padding:12px 16px;margin-bottom:10px;font-size:15px;font-weight:700;color:#1c4b8f">客服：' + escHtml(cs) + '</div>' : '') +
-                (wx ? '<div style="background:#f4f8ff;border:1px solid #dbe7fb;border-radius:12px;padding:12px 16px;margin-bottom:10px;font-size:15px;font-weight:700;color:#1c4b8f">微信：' + escHtml(wx) + '</div>' : '') +
-                (hours ? '<div style="font-size:13px;color:#7a8aa5;margin-bottom:12px">服务时间：' + escHtml(hours) + '</div>' : '') +
-                (qr ? '<img src="' + escHtml(qr) + '" style="max-width:180px;max-height:180px;border-radius:10px;border:1px solid #e3ebf7;margin:6px auto 14px;display:block" alt="客服二维码"/>' : '') +
-                '<div style="display:flex;gap:10px;justify-content:center">' +
-                '<button id="offline-im-back" style="padding:10px 22px;border-radius:999px;border:none;background:linear-gradient(135deg,#1a4ea6,#2f7be0);color:#fff;font-size:14px;font-weight:700;cursor:pointer">返回首页</button>' +
-                '<button id="offline-im-close" style="padding:10px 22px;border-radius:999px;border:1px solid #d3deee;background:#fff;color:#44536b;font-size:14px;font-weight:700;cursor:pointer">关闭提示</button>' +
-                '</div></div>';
-            document.body.appendChild(box);
-            var back = document.getElementById('offline-im-back');
-            if (back) back.onclick = function () { window.location.href = '/'; };
-            var close = document.getElementById('offline-im-close');
-            if (close) close.onclick = function () { dismissed = true; box.remove(); };
-        }
-        window.setInterval(ensure, 500);
-    })();
-
     // 订单卡片操作区：普通用户可见的「上号对接」按钮（管理员/客服账号不显示）
     (function handoverEntry() {
         var STYLE_ID = 'dl-handover-style';

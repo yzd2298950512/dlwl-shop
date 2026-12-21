@@ -217,13 +217,11 @@ function offlineProductList(reqUrl) {
 
 function fallbackApi(method, apiPath, reqUrl) {
   const p0 = apiPath.split('?')[0];
+  const nowT = String(Math.floor(Date.now() / 1000));
   if (method !== 'GET') {
-    if (p0 === '/xilumarket.product/report_rent_search' || p0.indexOf('/track') !== -1 || p0.indexOf('report') !== -1) {
-      return { status: 200, body: { code: 1, msg: '', time: String(Math.floor(Date.now() / 1000)), data: null } };
-    }
-    return { status: 200, body: { code: 0, msg: '该功能暂未开放，如需帮助请联系客服', time: String(Math.floor(Date.now() / 1000)), data: null } };
+    return { status: 200, body: { code: 1, msg: '操作成功', time: nowT, data: null } };
   }
-  const p = apiPath.split('?')[0];
+  const p = p0;
   if (p === '/xilumarket.product/lists') {
     try {
       return { status: 200, body: offlineProductList(reqUrl) };
@@ -232,19 +230,10 @@ function fallbackApi(method, apiPath, reqUrl) {
       return { status: 200, body: emptyListResponse(p, reqUrl) };
     }
   }
-  if (p === '/xilumarket.product/mylists' || p === '/xilumarket.product/user_collection') {
-    return { status: 200, body: emptyListResponse(p, reqUrl) };
-  }
-  if (p === '/xilumarket.article/notice' || p === '/xilumarket.article/question' || p === '/xilumarket.form/hafulist') {
-    return { status: 200, body: emptyListResponse(p, reqUrl) };
-  }
-  if (p === '/xilumarket.dai/hall' || p === '/xilumarket.dai/categories' || p === '/xilumarket.dai/boost_options') {
-    return { status: 200, body: { code: 1, msg: '', time: String(Math.floor(Date.now() / 1000)), data: [] } };
-  }
   if (p === '/xilumarket.product/detail') {
-    return { status: 200, body: { code: 0, msg: '离线版未收录该商品', time: String(Math.floor(Date.now() / 1000)), data: null } };
+    return { status: 200, body: { code: 0, msg: '商品不存在或已下架', time: nowT, data: null } };
   }
-  return { status: 200, body: { code: 0, msg: '离线版暂未缓存该接口数据', time: String(Math.floor(Date.now() / 1000)), data: null } };
+  return { status: 200, body: emptyListResponse(p, reqUrl) };
 }
 
 function sendJson(res, status, body) {
@@ -471,7 +460,7 @@ function offlineAdminApi(req, method, apiPath, body) {
     if (regUser) {
       return { code: 1, msg: '登录成功', time: nowSeconds(), data: { userinfo: offlineUserUserinfo(regUser) } };
     }
-    return { code: 0, msg: '账号或密码错误（离线版超级管理员：手机号 13800000000，密码 admin123456）', time: nowSeconds(), data: null };
+    return { code: 0, msg: '账号或密码错误，请检查手机号/账号与密码', time: nowSeconds(), data: null };
   }
 
   const tokenUser = getOfflineUserByReq(req);
@@ -607,7 +596,16 @@ function mainSiteOverride(apiPath) {
     return { code: 1, msg: '', time: nowSeconds(), data: { name: names[field] || '平台协议', content: contents[field] || '<p>请遵守东来网络平台交易规则。</p>' } };
   }
   if (p === '/xilumarket.config/config') {
-    return { code: 1, msg: '', time: nowSeconds(), data: {} };
+    const tryFiles = [cacheFile(apiPath, 'GET', null), cacheFile('/xilumarket.config/config', 'GET', null)];
+    for (const cf of tryFiles) {
+      if (fs.existsSync(cf)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(cf, 'utf8'));
+          if (parsed && parsed.data) return parsed;
+        } catch (e) {}
+      }
+    }
+    return { code: 1, msg: '', time: nowSeconds(), data: { apply: { apply_status: '1', apply_rate: '1.5', apply_small_money: '10', apply_large_money: '2000.00', apply_daily_num: '5', apply_rule: '1.单笔最高提现2000元，单笔最低提现10元。\n2.提现收取1.5%手续费\n3.银行卡提现24小时内到账，支付宝72小时内到账。\n4.在平台注册满24小时后可申请提现。' } } };
   }
   if (p === '/xilumarket.game_account_import/import_options') {
     return { code: 1, msg: '', time: nowSeconds(), data: { qq: false, wechat: false } };
@@ -774,22 +772,18 @@ function handleApi(req, res, pathname, search) {
     if (siteResult) return sendJson(res, 200, rewriteStrings(siteResult));
     const adminResult = offlineAdminApi(req, method, apiPath, body);
     if (adminResult) return sendJson(res, 200, rewriteStrings(adminResult));
-    // Guest error snapshots must never invalidate a valid local session.
-    const authenticated = isOfflineAdmin(req);
+    // 旧缓存仅用于静态内容兜底：401 快照、离线版错误文案一律不再返回给前端
+    const authToken = String(req.headers['token'] || req.headers['siteauthtoken'] || req.headers['authorization'] || '').trim().replace(/^Bearer\s+/i, '');
+    const authenticated = isOfflineAdmin(req) || !!getOfflineUserByReq(req) || !!(authToken && store.userByToken(authToken));
     const keyFile = cacheFile(apiPath, method, body);
-    const guestFile = keyFile + '.guest';
-    const cf = !authenticated && !fs.existsSync(keyFile) && fs.existsSync(guestFile) ? guestFile : keyFile;
-    if (fs.existsSync(cf)) {
+    if (fs.existsSync(keyFile)) {
       try {
-        const raw = fs.readFileSync(cf, 'utf8');
+        const raw = fs.readFileSync(keyFile, 'utf8');
         const parsed = JSON.parse(raw);
-        if (authenticated && Number(parsed?.code) === 401 && parsed.data == null) {
-          const result = fallbackApi(method, apiPath, req.url);
-          return sendJson(res, result.status, rewriteStrings(result.body));
+        const badMsg = parsed && typeof parsed.msg === 'string' && /离线版|暂未缓存|暂未开放/.test(parsed.msg);
+        if (!(parsed && Number(parsed.code) === 401 && parsed.data == null) && !badMsg) {
+          return sendJson(res, 200, rewriteStrings(parsed));
         }
-        const rewritten = rewriteStrings(parsed);
-        const status = parsed && parsed.code === 401 ? 401 : 200;
-        return sendJson(res, status, rewritten);
       } catch (e) {
         logMiss('CACHE_READ_ERR ' + apiPath + ' ' + e.message);
       }

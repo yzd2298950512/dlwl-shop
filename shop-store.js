@@ -197,6 +197,90 @@ function createStore(rootDir) {
     CREATE TABLE IF NOT EXISTS messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT DEFAULT '', content TEXT DEFAULT '', is_read INTEGER DEFAULT 0, created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS user_follows (
+      user_id INTEGER NOT NULL, target_user_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id, target_user_id)
+    );
+    CREATE TABLE IF NOT EXISTS product_views (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, product_id INTEGER NOT NULL, view_time INTEGER NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_product_views_user ON product_views(user_id);
+    CREATE TABLE IF NOT EXISTS user_addresses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT DEFAULT '', mobile TEXT DEFAULT '',
+      province_id INTEGER DEFAULT 0, city_id INTEGER DEFAULT 0, region_id INTEGER DEFAULT 0, address TEXT DEFAULT '',
+      is_default INTEGER DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS forum_topics (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT DEFAULT '', icon TEXT DEFAULT '',
+      member_count INTEGER DEFAULT 0, post_count INTEGER DEFAULT 0, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS topic_members (
+      user_id INTEGER NOT NULL, topic_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id, topic_id)
+    );
+    CREATE TABLE IF NOT EXISTS forum_posts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, topic_id INTEGER DEFAULT 0,
+      content TEXT DEFAULT '', images TEXT DEFAULT '', status TEXT DEFAULT 'approved',
+      like_count INTEGER DEFAULT 0, collection_count INTEGER DEFAULT 0, comment_count INTEGER DEFAULT 0,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS forum_comments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+      content TEXT DEFAULT '', created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS forum_actions (
+      user_id INTEGER NOT NULL, target_type TEXT NOT NULL, target_id INTEGER NOT NULL, created_at TEXT NOT NULL,
+      PRIMARY KEY(user_id, target_type, target_id)
+    );
+    CREATE TABLE IF NOT EXISTS club_applies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, company_name TEXT DEFAULT '', club_name TEXT DEFAULT '',
+      player_count INTEGER DEFAULT 0, contact TEXT DEFAULT '', contact_mobile TEXT DEFAULT '', benefit_type INTEGER DEFAULT 0,
+      remark TEXT DEFAULT '', status TEXT DEFAULT 'pending', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS appeals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, order_id INTEGER DEFAULT 0, order_product_id INTEGER DEFAULT 0,
+      course INTEGER DEFAULT 1, reason TEXT DEFAULT '', content TEXT DEFAULT '', images TEXT DEFAULT '', price TEXT DEFAULT '',
+      status TEXT DEFAULT 'pending', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS aftersales (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, user_id INTEGER NOT NULL, type TEXT DEFAULT 'refund',
+      reason TEXT DEFAULT '', content TEXT DEFAULT '', amount_cents INTEGER DEFAULT 0, status TEXT DEFAULT 'pending',
+      remark TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS order_consumptions (
+      order_id INTEGER PRIMARY KEY, detail TEXT DEFAULT '[]', price_cents INTEGER DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS withdrawals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, type TEXT DEFAULT 'balance',
+      account TEXT DEFAULT '', remark TEXT DEFAULT '', status TEXT DEFAULT 'pending', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS dai_orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL, player_id INTEGER DEFAULT 0,
+      category_id INTEGER DEFAULT 0, title TEXT DEFAULT '', service_type TEXT DEFAULT '', game_zone TEXT DEFAULT '',
+      amount_cents INTEGER DEFAULT 0, deposit_cents INTEGER DEFAULT 0, pay_cents INTEGER DEFAULT 0,
+      status TEXT DEFAULT 'pending', pay_status INTEGER DEFAULT 0, progress TEXT DEFAULT '', data TEXT DEFAULT '{}',
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_dai_orders_user ON dai_orders(user_id);
+    CREATE TABLE IF NOT EXISTS dai_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, player_class TEXT DEFAULT 'A', game_zone TEXT DEFAULT 'pc',
+      real_name TEXT DEFAULT '', mobile TEXT DEFAULT '', idcard_no TEXT DEFAULT '', status TEXT DEFAULT 'pending',
+      pay_status INTEGER DEFAULT 0, data TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS dai_onboard (
+      user_id INTEGER PRIMARY KEY, deposit_paid INTEGER DEFAULT 0, sign_fee_paid INTEGER DEFAULT 0, cheat_fee_paid INTEGER DEFAULT 0,
+      status TEXT DEFAULT 'pending', data TEXT DEFAULT '{}', updated_at TEXT DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS dai_players (
+      user_id INTEGER PRIMARY KEY, player_class TEXT DEFAULT 'A', game_zone TEXT DEFAULT 'pc', status TEXT DEFAULT 'idle',
+      rating REAL DEFAULT 5, order_count INTEGER DEFAULT 0, skills TEXT DEFAULT '[]', updated_at TEXT DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS game_import_sessions (
+      session_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, type TEXT DEFAULT 'qq', status TEXT DEFAULT 'pending',
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS invite_visits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER DEFAULT 0, inviter_id INTEGER DEFAULT 0, path TEXT DEFAULT '',
+      ip TEXT DEFAULT '', created_at TEXT NOT NULL
+    );
   `);
 
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -213,7 +297,10 @@ function createStore(rootDir) {
     for (const [col, def] of Object.entries(extra)) {
       if (!cols.includes(col)) db.exec('ALTER TABLE users ADD COLUMN ' + col + ' ' + def);
     }
-    const more = { register_ip: "TEXT DEFAULT ''", last_ip: "TEXT DEFAULT ''" };
+    const more = {
+      register_ip: "TEXT DEFAULT ''", last_ip: "TEXT DEFAULT ''", display_uid: "TEXT DEFAULT ''",
+      wework_userid: "TEXT DEFAULT ''", wework_bound: 'INTEGER DEFAULT 0', ai_cs_ack: 'INTEGER DEFAULT 0'
+    };
     for (const [col, def] of Object.entries(more)) {
       if (!cols.includes(col)) db.exec('ALTER TABLE users ADD COLUMN ' + col + ' ' + def);
     }
@@ -354,7 +441,7 @@ function createStore(rootDir) {
       real_name: verified ? (row.real_name || (row.is_admin ? '超级管理员' : '')) : '',
       user_identity: verified ? 1 : 0, idcard_status: verified ? 1 : 0,
       realname_status: verified ? 1 : 0, auth_status: verified ? 1 : 0,
-      id: row.id, user_id: row.id, uid: 10000 + Number(row.id), display_uid: String(10000 + Number(row.id)),
+      id: row.id, user_id: row.id, uid: 10000 + Number(row.id), display_uid: String(row.display_uid || (10000 + Number(row.id))),
       nickname: row.nickname || '', username: row.username || row.mobile,
       account: row.mobile, mobile: row.mobile, phone: row.mobile,
       avatar: row.avatar || '', status: row.status === '禁用' ? 0 : 1,
