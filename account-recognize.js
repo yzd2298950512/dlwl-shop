@@ -24,7 +24,9 @@
     pending: false,
     lastText: '',
     touched: [],
-    retryTimer: null
+    retryTimer: null,
+    pendingCoin: '',
+    coinRetryTimer: null
   };
 
   function cleanText(s) {
@@ -107,6 +109,15 @@
       '#' + CARD_ID + ' .dl-ar-icon{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;flex:none;}',
       '#' + CARD_ID + ' .dl-ar-title{margin:0;font-size:20px;font-weight:800;color:#e4589b;letter-spacing:.4px;line-height:1.25;}',
       '#' + CARD_ID + ' .dl-ar-divider{height:1px;background:linear-gradient(90deg,#f4dbe8,#f8eef4 65%,rgba(248,238,244,0));margin:0 0 16px;}',
+      '#' + CARD_ID + ' .dl-ar-coin{margin:0 0 14px;}',
+      '#' + CARD_ID + ' .dl-ar-coin-head{display:flex;align-items:center;gap:5px;margin:0 0 7px;font-size:14px;font-weight:700;color:#3d2a36;}',
+      '#' + CARD_ID + ' .dl-ar-coin-head .dl-ar-req{color:#f56c6c;font-weight:700;}',
+      '#' + CARD_ID + ' .dl-ar-coin-box{display:flex;align-items:center;height:46px;border:1.5px solid #eadfe5;border-radius:12px;background:#fbf8fa;padding:0 14px;box-sizing:border-box;transition:border-color .2s,box-shadow .2s,background .2s;}',
+      '#' + CARD_ID + ' .dl-ar-coin-box:focus-within{border-color:#e9a8c8;background:#fff;box-shadow:0 0 0 3px rgba(228,88,155,.08);}',
+      '#' + CARD_ID + ' .dl-ar-coin-input{flex:1;min-width:0;height:100%;border:0;background:transparent;outline:none;font-size:15px;color:#4a3a45;font-family:inherit;}',
+      '#' + CARD_ID + ' .dl-ar-coin-input::placeholder{color:#b9a7b5;}',
+      '#' + CARD_ID + ' .dl-ar-coin-unit{flex:none;color:#8a7a86;font-size:14px;font-weight:600;margin-left:8px;}',
+      '#' + CARD_ID + ' .dl-ar-coin-tip{margin-top:6px;font-size:12px;color:#a08898;line-height:1.6;}',
       '#' + CARD_ID + ' .dl-ar-textarea{display:block;width:100%;box-sizing:border-box;min-height:112px;resize:vertical;border:1.5px solid #eadfe5;border-radius:12px;background:#fbf8fa;color:#4a3a45;font-size:14px;line-height:1.75;padding:12px 14px;outline:none;transition:border-color .2s,box-shadow .2s,background .2s;font-family:inherit;}',
       '#' + CARD_ID + ' .dl-ar-textarea::placeholder{color:#b9a7b5;}',
       '#' + CARD_ID + ' .dl-ar-textarea:focus{border-color:#e9a8c8;background:#fff;box-shadow:0 0 0 3px rgba(228,88,155,.08);}',
@@ -143,6 +154,14 @@
         '<h3 class="dl-ar-title">账号信息识别</h3>' +
       '</div>' +
       '<div class="dl-ar-divider"></div>' +
+      '<div class="dl-ar-coin">' +
+        '<div class="dl-ar-coin-head"><span class="dl-ar-req">*</span><label for="dl-ar-coin">流动资产总数</label></div>' +
+        '<div class="dl-ar-coin-box">' +
+          '<input id="dl-ar-coin" class="dl-ar-coin-input" type="text" inputmode="decimal" autocomplete="off" placeholder="请输入">' +
+          '<span class="dl-ar-coin-unit">M</span>' +
+        '</div>' +
+        '<div class="dl-ar-coin-tip">单位 M（1M=100万，1亿=100M），填写后自动同步到下方「纯币」</div>' +
+      '</div>' +
       '<textarea id="dl-ar-input" class="dl-ar-textarea" spellcheck="false" placeholder="粘贴 ⭐流动资产 / ⭐纯币 / ⭐AWM / ⭐满耐6头 / ⭐满耐6甲 / ⭐皮肤 等模板内容，粘贴后自动提取并填入左侧"></textarea>' +
       '<div class="dl-ar-actions">' +
         '<button type="button" id="dl-ar-parse" class="dl-ar-btn dl-ar-btn--primary"><span class="dl-ar-bolt">⚡</span>识别并填充</button>' +
@@ -151,9 +170,11 @@
       '<div id="dl-ar-result" class="dl-ar-result"></div>';
 
     var ta = card.querySelector('#dl-ar-input');
+    var coinInput = card.querySelector('#dl-ar-coin');
     var btnParse = card.querySelector('#dl-ar-parse');
     var btnClear = card.querySelector('#dl-ar-clear');
     var timer = null;
+    var coinTimer = null;
 
     ta.addEventListener('input', function () {
       if (timer) clearTimeout(timer);
@@ -163,6 +184,19 @@
       if (timer) clearTimeout(timer);
       timer = setTimeout(function () { runRecognize(false); }, 120);
     });
+    if (coinInput) {
+      coinInput.addEventListener('input', function () {
+        if (coinTimer) clearTimeout(coinTimer);
+        coinTimer = setTimeout(function () { applyManualCoin(true); }, 350);
+      });
+      coinInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (coinTimer) clearTimeout(coinTimer);
+          applyManualCoin(true);
+        }
+      });
+    }
     btnParse.addEventListener('click', function () { runRecognize(true); });
     btnClear.addEventListener('click', clearAll);
     return card;
@@ -439,6 +473,59 @@
     return { filled: filledNames, unmatched: unmatched, foundBox: true, noChipBox: false };
   }
 
+  /* ---------------- 手动填写流动资产总数 ---------------- */
+  function applyManualCoin(showResult) {
+    var card = document.getElementById(CARD_ID);
+    if (!card) return;
+    var input = card.querySelector('#dl-ar-coin');
+    var raw = input ? String(input.value || '').trim() : '';
+    if (!fieldReady()) {
+      if (raw) {
+        state.pendingCoin = raw;
+        startCoinRetry();
+      }
+      return;
+    }
+    state.pendingCoin = '';
+    stopCoinRetry();
+    if (!raw) {
+      if (setInputByKey('gold_coin', ['纯币'], '')) {
+        touchKey('gold_coin', ['纯币'], 'input');
+      }
+      renderResult('');
+      return;
+    }
+    if (!/\d/.test(raw)) {
+      renderResult('<div class="dl-ar-err">请输入有效的流动资产总数（单位 M），例如：100 或 1.5亿。</div>');
+      return;
+    }
+    var coinM = parseCoinToM(raw);
+    if (setInputByKey('gold_coin', ['纯币'], coinM)) {
+      touchKey('gold_coin', ['纯币'], 'input');
+      if (showResult) {
+        renderResult('<div class="dl-ar-result-title">流动资产总数已同步</div><div class="dl-ar-row"><span class="dl-ar-k">已自动填入</span><span class="dl-ar-v">纯币 ' + escHtml(coinM) + 'M</span></div>');
+      }
+    }
+  }
+
+  function startCoinRetry() {
+    stopCoinRetry();
+    state.coinRetryTimer = setInterval(function () {
+      if (!state.pendingCoin) { stopCoinRetry(); return; }
+      var card = document.getElementById(CARD_ID);
+      if (!card) { stopCoinRetry(); return; }
+      var input = card.querySelector('#dl-ar-coin');
+      if (!input || !String(input.value || '').trim()) { stopCoinRetry(); return; }
+      if (fieldReady()) {
+        stopCoinRetry();
+        applyManualCoin(true);
+      }
+    }, 600);
+  }
+  function stopCoinRetry() {
+    if (state.coinRetryTimer) { clearInterval(state.coinRetryTimer); state.coinRetryTimer = null; }
+  }
+
   /* ---------------- 识别并填充 ---------------- */
   function runRecognize(fromClick) {
     var card = document.getElementById(CARD_ID);
@@ -448,6 +535,11 @@
     var text = ta ? ta.value : '';
     state.lastText = text;
     if (!String(text || '').trim()) {
+      var manualCoin = card.querySelector('#dl-ar-coin');
+      if (manualCoin && String(manualCoin.value || '').trim()) {
+        applyManualCoin(true);
+        return;
+      }
       renderResult('<div class="dl-ar-warn">请先粘贴账号信息模板内容，再点击「识别并填充」。</div>');
       state.pending = false;
       return;
@@ -471,13 +563,26 @@
     var skinManualOnly = false;
     var warn = '';
 
-    // 纯币 / 流动资产
-    var coinRaw = getMapVal(map, ['纯币']) || getMapVal(map, ['流动资产']);
+    // 纯币 / 流动资产 / 流动资产总数
+    var coinRaw = getMapVal(map, ['纯币', '流动资产总数', '流动资产', '流动资产合计', '总流动资产']);
     if (coinRaw !== '') {
       var coinM = parseCoinToM(coinRaw);
       if (setInputByKey('gold_coin', ['纯币'], coinM)) {
         filled.push('纯币 ' + coinM + 'M');
         touchKey('gold_coin', ['纯币'], 'input');
+        var coinManual = card.querySelector('#dl-ar-coin');
+        if (coinManual) coinManual.value = String(coinM);
+        state.pendingCoin = '';
+        stopCoinRetry();
+      }
+    } else {
+      var coinManual2 = card.querySelector('#dl-ar-coin');
+      if (coinManual2 && String(coinManual2.value || '').trim() !== '') {
+        var manualM = parseCoinToM(coinManual2.value);
+        if (setInputByKey('gold_coin', ['纯币'], manualM)) {
+          filled.push('纯币 ' + manualM + 'M');
+          touchKey('gold_coin', ['纯币'], 'input');
+        }
       }
     }
     var flowRaw = getMapVal(map, ['出流动还是纯币']);
@@ -628,11 +733,15 @@
 
   function clearAll() {
     state.pending = false;
+    state.pendingCoin = '';
     stopRetry();
+    stopCoinRetry();
     var card = document.getElementById(CARD_ID);
     if (card) {
       var ta = card.querySelector('#dl-ar-input');
       if (ta) ta.value = '';
+      var coinManual = card.querySelector('#dl-ar-coin');
+      if (coinManual) coinManual.value = '';
       renderResult('');
     }
     // 清空上次识别自动填入的字段
