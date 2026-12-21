@@ -1,0 +1,1 @@
+import render from "./footer-config.v008.js";export default {name:"AppFooter",__scopeId:"data-v-f464c5af",render};

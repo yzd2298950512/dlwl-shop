@@ -1396,7 +1396,7 @@ function createShopApi(store, rootDir, imHub) {
         list = list.filter((f) => f && !['renew_six_slots', 'discount_type', 'custom_discount', 'designated_buyer_uid'].includes(f.key));
         // 账号图片：改为选填（不上传时系统自动使用默认图片）
         list = list.map((f) => {
-          if (f.key === 'imgs') return Object.assign({}, f, { required: false, remark: '选填：仓库/额外/皮肤/封禁图片均支持多张上传，不上传时系统自动使用默认图片' });
+          if (f.key === 'imgs') return Object.assign({}, f, { required: false, remark: '选填：仓库/额外/皮肤/封禁图片均支持多张上传，不上传时系统将自动使用默认图片展示' });
           if (f.key === 'notes') return Object.assign({}, f, { required: false, remark: '选填：打手不可使用的物品，仓库不允许动的物品请仔细说明' });
           if (f.key === 'deposit_price') return Object.assign({}, f, { remark: '若您账号内的收藏品、消耗品、皮肤较多，请你根据账号价值设定足额押金！若租客发生违规行为，将会根据平台规则以及实际情况扣除其全部押金或部分押金对您进行补偿，若您押金过低则可能无法覆盖潜在风险。此商业风险由您自行权衡与承担。安心上架押金最低500元' });
           if (f.key === 'listing_channel') {
