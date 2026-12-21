@@ -1468,7 +1468,7 @@ function createStore(rootDir) {
     const o = opts || {};
     let rows = all('SELECT * FROM products ORDER BY CASE status WHEN \'pending\' THEN 0 ELSE 1 END, id DESC');
     const q = String(o.q || '').trim().toLowerCase();
-    if (q) rows = rows.filter(p => [p.name, String(p.id), p.account, p.game, String(p.user_id)].join(' ').toLowerCase().includes(q));
+    if (q) rows = rows.filter(p => [p.name, String(p.id), p.publish_no, p.account, p.game, String(p.user_id)].join(' ').toLowerCase().includes(q));
     const stMap = { '待审核': 'pending', '正常': 'active', '在售': 'active', '已下架': 'offline', '已驳回': 'rejected' };
     if (o.status) {
       const st = stMap[o.status] || o.status;

@@ -498,7 +498,7 @@
           <div class="toolbar-left">
             <div class="search-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
-              <input class="input" id="accountSearch" placeholder="搜索账号ID / 名称 / 登录账号 / 卖家"/>
+              <input class="input" id="accountSearch" placeholder="搜索订单编号 / 名称 / 登录账号 / 卖家"/>
             </div>
             <select class="select" id="accountStatusFilter"><option value="">全部状态</option><option value="待审核">待审核</option><option value="在售">在售</option><option value="已下架">已下架</option><option value="已驳回">已驳回</option></select>
             <button class="btn btn-ghost" id="accountReset">重置</button>
@@ -507,7 +507,7 @@
         <div class="table-wrap">
           <div class="table-scroll">
             <table style="min-width:1040px">
-              <thead><tr><th>账号ID</th><th>账号名称 / 游戏</th><th>发布者</th><th>租金 / 押金</th><th>登录凭证（仅后台可见）</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
+              <thead><tr><th>订单编号</th><th>账号名称 / 游戏</th><th>发布者</th><th>租金 / 押金</th><th>登录凭证（仅后台可见）</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
               <tbody id="accountsBody"></tbody>
             </table>
           </div>
@@ -521,7 +521,7 @@
           <div class="toolbar-left">
             <div class="search-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
-              <input class="input" id="redeemSearch" placeholder="搜索账号ID / 名称 / 登录账号 / 发布者"/>
+              <input class="input" id="redeemSearch" placeholder="搜索订单编号 / 名称 / 登录账号 / 发布者"/>
             </div>
             <button class="btn btn-ghost" id="redeemReset">重置</button>
           </div>
@@ -530,7 +530,7 @@
         <div class="table-wrap">
           <div class="table-scroll">
             <table style="min-width:960px">
-              <thead><tr><th>账号ID</th><th>账号名称 / 游戏</th><th>发布者</th><th>登录凭证</th><th>租金 / 押金</th><th>状态</th><th>申请时间</th><th>操作</th></tr></thead>
+              <thead><tr><th>订单编号</th><th>账号名称 / 游戏</th><th>发布者</th><th>登录凭证</th><th>租金 / 押金</th><th>状态</th><th>申请时间</th><th>操作</th></tr></thead>
               <tbody id="redeemBody"></tbody>
             </table>
           </div>
@@ -1494,7 +1494,7 @@
     aScroll.style.display = '';
     $('accountsBody').innerHTML = list.map(function(a){
       return '<tr>' +
-        '<td class="mono">#' + a.id + '</td>' +
+        '<td class="mono">' + esc(a.publish_no || ('#' + a.id)) + '</td>' +
         '<td><div class="cell-main">' + esc(a.name) + '</div><div class="cell-sub">' + esc(a.game || '') + (a.hours ? ' · 租期 ' + a.hours + ' 小时' : '') + '</div></td>' +
         '<td>' + esc(a.seller || '—') + '</td>' +
         '<td class="money">' + money(a.price) + '<div class="cell-sub" style="margin-top:0">押金 ' + money(a.deposit) + '</div></td>' +
@@ -1558,7 +1558,7 @@
     redeemState.bodyId = 'redeemBody';
     $('redeemBody').innerHTML = list.map(function(a){
       return '<tr>' +
-        '<td class="mono">#' + a.id + '</td>' +
+        '<td class="mono">' + esc(a.publish_no || ('#' + a.id)) + '</td>' +
         '<td><div class="cell-main">' + esc(a.name) + '</div><div class="cell-sub">' + esc(a.game || '') + (a.hours ? ' · 租期 ' + a.hours + ' 小时' : '') + '</div></td>' +
         '<td>' + esc(a.seller || '—') + '</td>' +
         '<td><div class="cell-main" style="font-family:ui-monospace,Consolas,monospace;font-size:12px">' + esc(a.account || '（未填写）') + '</div><div class="cell-sub" style="margin-top:0">密码：' + esc(a.password || '（未填写）') + '</div></td>' +
