@@ -1,0 +1,1 @@
+import{q as p,r as a}from"./index-DC0zbgYI.v012.js";function m(l,{args:r=[],done:i,canceled:s,error:t}){if(l){const f=l.apply(null,r);p(f)?f.then(o=>{o?i():s&&s()}).catch(t||a):f?i():s&&s()}else i()}export{m as c};

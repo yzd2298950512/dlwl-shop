@@ -1,0 +1,1 @@
+const i=/^(https?:\/\/|data:image\/)/i,o=(n,s="")=>{const t=String(n||"").trim();if(!t)return"";if(i.test(t))return t;if(/^\/\//.test(t))return`${window.location.protocol}${t}`;const r=String(s||"/oss").replace(/\/$/,"");return r?`${r}${t.startsWith("/")?t:`/${t}`}`:t};export{o as c};

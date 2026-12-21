@@ -25,7 +25,8 @@
     lastText: '',
     touched: [],
     retryTimer: null,
-    syncing: false
+    syncing: false,
+    orderPort: ''
   };
 
   function cleanText(s) {
@@ -53,7 +54,7 @@
       var m = raw.match(/^([^:：]{1,26})\s*[:：]\s*(.*)$/);
       if (!m) return;
       var key = normalizeLabel(m[1]);
-      var val = String(m[2] || '').trim();
+      var val = String(m[2] || '').trim().replace(/(?:\s*\{[^{}]*\})+\s*$/, '').trim();
       if (!key) return;
       if (!(key in map) || map[key] === '') map[key] = val;
     });
@@ -89,6 +90,18 @@
     if (!m) return null;
     var n = parseFloat(m[0]);
     return isFinite(n) ? n : null;
+  }
+  function pickTimes(v) {
+    var out = [];
+    var re = /(\d{1,2})\s*[:：]\s*(\d{1,2})/g;
+    var m;
+    while ((m = re.exec(String(v == null ? '' : v))) !== null) {
+      var hh = parseInt(m[1], 10), mm = parseInt(m[2], 10);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        out.push((hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm);
+      }
+    }
+    return out;
   }
   function splitSkins(raw) {
     return String(raw == null ? '' : raw)
@@ -247,9 +260,7 @@
     return (target.closest && (target.closest('.field') || target.closest('.consumable-card'))) || target.parentElement;
   }
 
-  function setInputValue(box, value) {
-    if (!box) return false;
-    var input = box.querySelector('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]), textarea');
+  function setRawInput(input, value) {
     if (!input) return false;
     var str = String(value == null ? '' : value);
     try {
@@ -262,6 +273,12 @@
       input.dispatchEvent(new Event('change', { bubbles: true }));
     } catch (e) {}
     return true;
+  }
+  function setInputValue(box, value) {
+    if (!box) return false;
+    var input = box.querySelector('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]), textarea');
+    if (!input) return false;
+    return setRawInput(input, value);
   }
   function setInputByKey(key, names, value) {
     var box = findField(key, names);
@@ -645,6 +662,20 @@
     var skinManualOnly = false;
     var warn = '';
 
+    // 订单端口（用于发布后生成订单编号：端口A白天 A 开头，晚间 a 开头）
+    var portRaw = getMapVal(map, ['订单端口', '端口']);
+    var orderPort = '';
+    if (portRaw !== '') {
+      var portMatch = String(portRaw).match(/[A-Za-z]/);
+      if (portMatch) orderPort = portMatch[0].toUpperCase();
+      window.__DL_ORDER_PORT__ = orderPort;
+      if (orderPort) filled.push('订单端口 ' + orderPort);
+      else extras.push(['订单端口', portRaw]);
+    } else {
+      window.__DL_ORDER_PORT__ = '';
+    }
+    state.orderPort = orderPort;
+
     // 纯币（独立字段）
     var coinRaw = getMapVal(map, ['纯币']);
     if (coinRaw !== '') {
@@ -670,9 +701,9 @@
 
     // AWM / 满耐6头 / 满耐6甲 / 其他红蛋 / 咖啡豆 / 乌龟包 / 巴雷特 / 九格体验卡
     var numFields = [
-      { labels: ['AWM'], key: 'awm', names: ['AWM'], title: 'AWM' },
-      { labels: ['满耐6头'], key: 'six_head', names: ['6头（满耐）', '6头'], title: '满耐6头' },
-      { labels: ['满耐6甲'], key: 'six_armor', names: ['6甲（满耐）', '6甲'], title: '满耐6甲' },
+      { labels: ['AWM', 'AWM子弹'], key: 'awm', names: ['AWM'], title: 'AWM' },
+      { labels: ['满耐6头', '6头'], key: 'six_head', names: ['6头（满耐）', '6头'], title: '满耐6头' },
+      { labels: ['满耐6甲', '6甲'], key: 'six_armor', names: ['6甲（满耐）', '6甲'], title: '满耐6甲' },
       { labels: ['其他红蛋'], key: 'other_red_egg', names: ['红蛋（组）', '红蛋'], title: '其他红蛋' },
       { labels: ['咖啡豆'], key: 'coffee_bean', names: ['咖啡豆'], title: '咖啡豆' },
       { labels: ['乌龟包'], key: 'turtle_pack', names: ['乌龟包'], title: '乌龟包' },
@@ -712,11 +743,11 @@
       if (lv !== null && setInputByKey('level', ['等级'], lv)) { filled.push('等级 ' + lv); touchKey('level', ['等级'], 'input'); }
       else extras.push(['等级', lvRaw]);
     }
-    // 保险几格
-    var insRaw = getMapVal(map, ['保险几格']);
+    // 保险几格 / 保险
+    var insRaw = getMapVal(map, ['保险几格', '保险格数', '保险']);
     if (insRaw !== '') {
       var ir = setSingleChip('insurance_slots', ['保险格数'], '保险格数', matchLevelChip(insRaw, '格'), insRaw);
-      if (ir.ok) filled.push('保险 ' + ir.value); else extras.push(['保险几格', insRaw]);
+      if (ir.ok) filled.push('保险 ' + ir.value); else extras.push(['保险', insRaw]);
     }
     // 体力 / 负重 / 洗消舱 / 潜水
     var chipIntFields = [
@@ -736,6 +767,21 @@
     if (loginRaw !== '') {
       var lr = setSingleChip('login_method', ['上号方式'], '上号方式', matchLoginChip(loginRaw), loginRaw);
       if (lr.ok) filled.push('上号方式 ' + lr.value); else extras.push(['上号方式', loginRaw]);
+    }
+    // 可辅助上号时间
+    var onlineRaw = getMapVal(map, ['可辅助上号时间', '辅助上号时间', '在线时间', '上号时间']);
+    if (onlineRaw !== '') {
+      var onlineTimes = pickTimes(onlineRaw);
+      var onlineBox = findField('online_time', ['可辅助上号时间']);
+      var onlineInputs = onlineBox ? onlineBox.querySelectorAll('input') : [];
+      if (onlineTimes.length >= 2 && onlineInputs.length >= 2) {
+        setRawInput(onlineInputs[0], onlineTimes[0]);
+        setRawInput(onlineInputs[1], onlineTimes[1]);
+        filled.push('可辅助上号时间 ' + onlineTimes[0] + '-' + onlineTimes[1]);
+        touchKey('online_time', ['可辅助上号时间'], 'time');
+      } else {
+        extras.push(['可辅助上号时间', onlineRaw]);
+      }
     }
     // 区服 / 游戏大区
     var regionRaw = getMapVal(map, ['区服', '游戏大区']);
@@ -759,9 +805,24 @@
       var rn = setSingleChip('realname_status', ['实名情况'], '实名', matchRealnameChip(rnRaw), rnRaw);
       if (rn.ok) filled.push('实名 ' + rn.value); else extras.push(['是否自己实名', rnRaw]);
     }
+    // 游戏ID修改
+    var gidRaw = getMapVal(map, ['游戏ID修改', '游戏id修改']);
+    if (gidRaw !== '') {
+      var gidHardNo = gidRaw.indexOf('不可') !== -1;
+      var gmr = setSingleChip('game_id_modify', ['游戏ID修改'], '游戏ID修改', function (t) {
+        var n = cleanText(t);
+        return gidHardNo ? n.indexOf('不可') !== -1 : n.indexOf('可修改') !== -1;
+      }, gidRaw);
+      if (gmr.ok) filled.push('游戏ID修改 ' + gmr.value); else extras.push(['游戏ID修改', gidRaw]);
+    }
 
-    // 皮肤 / 刀皮
-    var skinRaw = [getMapVal(map, ['皮肤']), getMapVal(map, ['刀皮'])].filter(function (x) { return x !== ''; }).join('、');
+    // 皮肤 / 刀皮 / 近战武器 / 武器皮肤 / 干员皮肤
+    var skinParts = [];
+    ['皮肤', '刀皮', '近战武器', '武器皮肤', '干员皮肤'].forEach(function (lab) {
+      var sv = getMapVal(map, [lab]);
+      if (sv !== '') skinParts.push(sv);
+    });
+    var skinRaw = skinParts.join('、');
     if (skinRaw !== '') {
       var sk = fillSkins(skinRaw);
       if (sk.foundBox) {
@@ -842,8 +903,13 @@
             break;
           }
         }
+      } else if (item.kind === 'time') {
+        var timeInputs = box.querySelectorAll('input');
+        for (var t = 0; t < timeInputs.length; t++) setRawInput(timeInputs[t], '');
       }
     });
+    window.__DL_ORDER_PORT__ = '';
+    state.orderPort = '';
   }
 
   function startRetry() {

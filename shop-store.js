@@ -821,7 +821,29 @@ function createStore(rootDir) {
     if (parts.length) return parts.join('');
     return '游戏账号 #' + (id || Date.now().toString().slice(-5));
   }
-  function genPublishNo() {
+  function genPublishNo(port) {
+    const rawPort = String(port == null ? '' : port).trim();
+    if (/^[A-Za-z]$/.test(rawPort)) {
+      const now = new Date();
+      const hour = now.getHours();
+      // 白天 09:00-20:00 大写，晚上 20:00-09:00 小写；编号格式：端口字母 + MMDD + 2位当日流水
+      const prefix = (hour >= 9 && hour < 20) ? rawPort.toUpperCase() : rawPort.toLowerCase();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      const base = prefix + mm + dd;
+      let maxSeq = 0;
+      const rows = all("SELECT publish_no FROM products WHERE publish_no IS NOT NULL AND publish_no<>''");
+      for (const row of rows) {
+        const no = String(row.publish_no || '');
+        if (!no.startsWith(base)) continue;
+        const tail = no.slice(base.length);
+        if (/^\d+$/.test(tail)) {
+          const n = parseInt(tail, 10);
+          if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+        }
+      }
+      return base + String(maxSeq + 1).padStart(2, '0');
+    }
     let no;
     do { no = 'A' + String(Math.floor(100000 + Math.random() * 900000)); } while (get('SELECT id FROM products WHERE publish_no=?', no));
     return no;
@@ -907,7 +929,7 @@ function createStore(rootDir) {
     const password = pickCredential(b, ['game_password', 'password', 'login_password', 'account_password', 'mima']);
     const hours = parseHours(b, b.rental_period);
     const name = buildProductName(b);
-    const pubNo = genPublishNo();
+    const pubNo = genPublishNo(b.order_port);
     const r = run(`INSERT INTO products(user_id,name,game,category_id,product_type,price_cents,deposit_cents,rental_hours,rental_period_text,login_method,images,payload,publish_no,account,password,status,created_at,updated_at,refreshtime)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       user.id, name, String(b.game || '三角洲行动'), String(b.category_id || ''), 1, price, deposit, hours,
