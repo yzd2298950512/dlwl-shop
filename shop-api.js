@@ -56,14 +56,11 @@ function calcAutoPrice(b) {
   const price = round2(basePrice * sate / 100);
   const rate = sate > 0 ? BASE_RATE * 100 / sate : BASE_RATE;
 
-  // 上架通道服务费率：安心区/VIP区 5%，普通区 10%
+  // 上架通道标识
   const chRaw = String(body.listing_channel || '').trim();
   const isAssured = /安心|VIP|vip|assured|operated/i.test(chRaw);
-  const feeRate = isAssured ? 5 : 10;
-  const serviceFee = round2(price * feeRate / 100);
-  const received = round2(price - serviceFee);
 
-  // 额外消耗品费用（与前端消耗品单价/阶梯价一致，单位：元）
+  // 额外物品打包合计价格（按打包出售单价/阶梯价计算，单位：元）
   const extraQty = {
     awm: num(body.awm), six_head: num(body.six_head), six_armor: num(body.six_armor),
     other_red_egg: num(body.other_red_egg), coffee_bean: num(body.coffee_bean),
@@ -79,23 +76,39 @@ function calcAutoPrice(b) {
     slot_9_trial_card: 0,
     blt: 0.2
   };
-  let consumption = 0;
+  const includeRaw = Array.isArray(body.package_included)
+    ? body.package_included.join(',')
+    : String(body.package_included == null ? '' : body.package_included);
+  const includeSet = includeRaw.trim()
+    ? new Set(includeRaw.split(',').map((s) => String(s).trim()).filter(Boolean))
+    : null;
+  let packageTotal = 0;
   for (const k of Object.keys(extraQty)) {
-    if (extraQty[k] > 0) consumption += extraQty[k] * extraUnit[k];
+    if (includeSet && !includeSet.has(k)) continue;
+    if (extraQty[k] <= 0) continue;
+    const unit = k === 'turtle_pack' ? (extraQty[k] >= 10 ? 0.5 : 1) : extraUnit[k];
+    packageTotal += extraQty[k] * unit;
   }
+  packageTotal = round2(packageTotal);
+
+  // 到手金额 = 纯币按比例结算结果 + 额外物品打包合计价格
+  const coinSettlement = round2(coinPriceBase);
+  const received = round2(coinSettlement + packageTotal);
 
   return {
-    price: money(price),
-    account_price: money(price),
-    base_price: money(basePrice),
-    coin_price: money(price),
+    price: money(received),
+    account_price: money(received),
+    base_price: money(coinSettlement),
+    coin_price: money(coinSettlement),
+    coin_settlement: money(coinSettlement),
+    package_total: money(packageTotal),
     base_rate: fmtRate(BASE_RATE),
     coin_rate: fmtRate(BASE_RATE),
-    rate: fmtRate(rate),
-    sate,
-    consumption_price: money(consumption),
-    account_service_fee: money(serviceFee),
-    account_service_fee_rate: feeRate,
+    rate: fmtRate(BASE_RATE),
+    sate: 100,
+    consumption_price: money(packageTotal),
+    account_service_fee: money(0),
+    account_service_fee_rate: 0,
     amount_received: money(received),
     listing_channel: isAssured ? '安心上架' : '普通区',
     skin_weight: skinWeight,

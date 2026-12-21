@@ -1,0 +1,1 @@
+const t="/webStatic/hero-shareholder-C8Opyb3K.png",n="/webStatic/icon-01-BU__1TZh.png",o="/webStatic/icon-02-CMBSOuyM.png",c="/webStatic/icon-03-CUZn2zrA.png",s="/webStatic/icon-04-DMWRZyL8.png";export{c as a,s as b,t as h,o,n as s};
