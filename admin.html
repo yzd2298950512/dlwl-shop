@@ -1598,6 +1598,20 @@
     accountsState.q = ''; accountsState.status = ''; accountsState.page = 1; loadAccounts();
   });
   function openProductModal(acc, onSaved){
+    var info = acc.info || {};
+    var v = function(k, def){ var x = info[k]; return x === undefined || x === null ? def : x; };
+    var inp = function(label, key, def, type, step){
+      return '<div class="form-item"><label>' + label + '</label><input class="input" data-listing-field="' + key + '" type="' + (type || 'text') + '"' + (step ? ' step="' + step + '"' : '') + ' value="' + esc(v(key, def == null ? '' : def)) + '"/></div>';
+    };
+    var sel = function(label, key, opts, def){
+      var cur = String(v(key, def == null ? '' : def));
+      return '<div class="form-item"><label>' + label + '</label><select class="select" data-listing-field="' + key + '">' + opts.map(function(o){
+        var val = typeof o === 'object' ? o.value : o, text = typeof o === 'object' ? o.text : o;
+        return '<option value="' + esc(val) + '"' + (String(val) === cur ? ' selected' : '') + '>' + esc(text) + '</option>';
+      }).join('') + '</select></div>';
+    };
+    var sec = function(title){ return '<div class="form-hint" style="grid-column:1/-1;font-weight:800;color:#12305c;margin:8px 0 -4px;padding-top:10px;border-top:1px solid #e6edf7">' + title + '</div>'; };
+    var imgs = String(acc.images || '').split(/[\n,]+/).map(function(x){ return x.trim(); }).filter(Boolean).join('\n');
     var body = '<form id="productForm" class="form-grid" autocomplete="off">' +
       '<div class="form-item"><label>订单编号</label><input class="input" name="publishNo" value="' + esc(acc.publish_no || '') + '" placeholder="可自定义，如 A122201"/></div>' +
       '<div class="form-item"><label>账号名称</label><input class="input" name="name" value="' + esc(acc.name) + '"/></div>' +
@@ -1609,6 +1623,42 @@
       '<div class="form-item"><label>游戏登录账号<em>*</em></label><input class="input" name="account" value="' + esc(acc.account || '') + '" placeholder="买家付款后可见"/></div>' +
       '<div class="form-item"><label>游戏登录密码<em>*</em></label><input class="input" name="password" value="' + esc(acc.password || '') + '" placeholder="买家付款后可见"/></div>' +
       '<div class="form-item full"><label>后台备注 / 驳回原因</label><input class="input" name="remark" value="' + esc(acc.remark || '') + '" placeholder="选填，仅后台可见"/></div>' +
+      sec('上架信息 · 账号基础信息') +
+      inp('流动资产总数（M）', 'total_assets', '', 'number', 'any') +
+      inp('纯币（M）', 'gold_coin', '0', 'number', 'any') +
+      inp('下赛季', 'renew_six_slots', '') +
+      inp('等级', 'level', '') +
+      inp('保险格数', 'insurance_slots', '') +
+      inp('体力等级', 'stamina', '') +
+      inp('负重等级', 'carry_weight', '') +
+      inp('洗消舱等级', 'decontamination', '') +
+      inp('潜水等级', 'diving_center', '') +
+      inp('段位', 'rank', '') +
+      inp('绝密KD', 'secret_kd', '', 'number', 'any') +
+      inp('纯币比例（35-55）', 'coin_rate', '', 'number', 'any') +
+      inp('封禁记录', 'ban_record', '无') +
+      inp('上号方式', 'login_method', '') +
+      inp('可辅助上号时间', 'online_time', '', 'text') +
+      sel('实名情况', 'realname_status', [{value:'',text:'--'},{value:'1',text:'是本人'},{value:'2',text:'不是本人（可协助）'},{value:'3',text:'不是本人（不可协助）'}], '') +
+      sel('游戏ID修改', 'game_id_modify', [{value:'1',text:'可修改'},{value:'2',text:'不可修改'}], '1') +
+      inp('上架说明', 'listing_channel', '') +
+      inp('出租天数', 'rental_period', '') +
+      '<div class="form-item full"><label>账号备注</label><textarea class="textarea" data-listing-field="notes" placeholder="选填">' + esc(v('notes', '')) + '</textarea></div>' +
+      sec('上架信息 · 皮肤信息') +
+      inp('近战武器（多个用逗号分隔）', 'knife_skin', '无') +
+      inp('干员皮肤（多个用逗号分隔）', 'gold_skin', '无') +
+      inp('武器皮肤（多个用逗号分隔）', 'red_skin', '无') +
+      sec('上架信息 · 额外物品信息（打包数量）') +
+      inp('AWM 子弹（发）', 'awm', '0', 'number', 'any') +
+      inp('巴雷特子弹（发）', 'blt', '0', 'number', 'any') +
+      inp('6头（个）', 'six_head', '0', 'number', 'any') +
+      inp('6甲（个）', 'six_armor', '0', 'number', 'any') +
+      inp('红蛋（组）', 'other_red_egg', '0', 'number', 'any') +
+      inp('咖啡豆（个）', 'coffee_bean', '0', 'number', 'any') +
+      inp('乌龟包（个）', 'turtle_pack', '0', 'number', 'any') +
+      inp('3×3 体验卡（天）', 'slot_9_trial_card', '0', 'number', 'any') +
+      sec('上架信息 · 账号图片') +
+      '<div class="form-item full"><label>账号图片（每行一个图片地址）</label><textarea class="textarea" name="images" placeholder="每行一个图片 URL">' + esc(imgs) + '</textarea></div>' +
       '<div class="form-hint" style="grid-column:1/-1">当前状态：' + esc(acc.status) + '。待审核账号需补全登录账号与密码后才能上架。</div>' +
       '</form>';
     openModal({
@@ -1616,11 +1666,19 @@
       body: body, wide: true, submitText: '保存修改',
       onSubmit: function(){
         var f = $('productForm');
+        var listing = {};
+        f.querySelectorAll('[data-listing-field]').forEach(function(el){
+          listing[el.getAttribute('data-listing-field')] = String(el.value || '').trim();
+        });
+        var cr = listing.coin_rate;
+        if (cr !== '' && (Number(cr) < 35 || Number(cr) > 55)) return Promise.reject(new Error('纯币比例需在 35-55 之间'));
+        var imageList = String(f.images.value || '').split(/[\n,]+/).map(function(x){ return x.trim(); }).filter(Boolean).join(',');
         var data = {
           publishNo: f.publishNo.value.trim(), game: f.game.value.trim(), status: f.status.value,
           name: f.name.value.trim(), hours: Number(f.hours.value) || 24,
           price: Number(f.price.value) || 0, deposit: Number(f.deposit.value) || 0,
-          account: f.account.value.trim(), password: f.password.value.trim(), remark: f.remark.value.trim()
+          account: f.account.value.trim(), password: f.password.value.trim(), remark: f.remark.value.trim(),
+          images: imageList, info: listing
         };
         if (!data.name) return Promise.reject(new Error('请输入账号名称'));
         return api('/accounts/' + acc.id, { method: 'PUT', body: data })

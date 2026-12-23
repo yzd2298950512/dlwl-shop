@@ -2048,6 +2048,58 @@ function createStore(rootDir) {
       run('UPDATE products SET publish_no=? WHERE id=?', no, id);
     }
     if (b.game !== undefined && String(b.game).trim()) run('UPDATE products SET game=? WHERE id=?', String(b.game).trim().slice(0, 40), id);
+    if (b.images !== undefined) {
+      const imageStr = String(b.images || '').trim();
+      if (imageStr !== String(p.images || '').trim()) run('UPDATE products SET images=? WHERE id=?', imageStr, id);
+    }
+    if (b.info && typeof b.info === 'object') {
+      const oldPayload = parsePayload(p);
+      const merged = { ...oldPayload };
+      const numericKeys = ['gold_coin','total_assets','coin_rate','secret_kd','level','awm','blt','six_head','six_armor','other_red_egg','coffee_bean','turtle_pack','slot_9_trial_card'];
+      const allowedKeys = ['total_assets','gold_coin','renew_six_slots','level','insurance_slots','stamina','carry_weight','decontamination','diving_center','rank','secret_kd','coin_rate','ban_record','login_method','online_time','realname_status','game_id_modify','listing_channel','rental_period','notes','knife_skin','gold_skin','red_skin','awm','blt','six_head','six_armor','other_red_egg','coffee_bean','turtle_pack','slot_9_trial_card'];
+      for (const k of allowedKeys) {
+        if (b.info[k] === undefined) continue;
+        let val = b.info[k] === null ? '' : String(b.info[k]).trim();
+        if (numericKeys.includes(k)) {
+          if (val === '') {
+            if (k === 'coin_rate') { merged[k] = ''; continue; }
+            val = 0;
+          } else {
+            const n = Number(val);
+            if (!Number.isFinite(n) || n < 0) return { ok: false, msg: '上架信息中的数值不合法：' + k };
+            if (k === 'coin_rate' && (n < 35 || n > 55)) return { ok: false, msg: '纯币比例需在35-55之间' };
+            val = n;
+          }
+        }
+        merged[k] = val;
+      }
+      if (b.price !== undefined) {
+        const priceYuan = yuan(Math.max(0, toCents(b.price)));
+        merged.account_price = priceYuan;
+        merged.salesprice = priceYuan;
+      }
+      if (b.deposit !== undefined) merged.deposit_price = yuan(Math.max(0, toCents(b.deposit)));
+      if (b.hours !== undefined) {
+        const h = Math.max(1, Math.min(24 * 365, Number(b.hours) || 24));
+        if (Number.isInteger(h / 24)) merged.rental_period = String(h / 24);
+        else merged.rental_period = String(Math.round(h / 24 * 10) / 10);
+      }
+      if (b.images !== undefined) merged.images = String(b.images || '').trim();
+      const loginMethod = merged.login_method !== undefined ? String(merged.login_method || '') : String(p.login_method || '');
+      let rentalText = String(p.rental_period_text || '');
+      if (merged.rental_period !== undefined && String(merged.rental_period).trim() !== '') {
+        const rv = String(merged.rental_period).trim();
+        rentalText = rv.endsWith('天') ? rv : (rv + '天');
+      }
+      run('UPDATE products SET payload=?, login_method=?, rental_period_text=? WHERE id=?', JSON.stringify(merged), loginMethod, rentalText, id);
+    } else if (b.price !== undefined || b.deposit !== undefined || b.hours !== undefined) {
+      const oldPayload = parsePayload(p);
+      const merged = { ...oldPayload };
+      if (b.price !== undefined) { const py = yuan(Math.max(0, toCents(b.price))); merged.account_price = py; merged.salesprice = py; }
+      if (b.deposit !== undefined) merged.deposit_price = yuan(Math.max(0, toCents(b.deposit)));
+      if (b.hours !== undefined) { const h = Math.max(1, Math.min(24 * 365, Number(b.hours) || 24)); merged.rental_period = Number.isInteger(h / 24) ? String(h / 24) : String(Math.round(h / 24 * 10) / 10); }
+      run('UPDATE products SET payload=? WHERE id=?', JSON.stringify(merged), id);
+    }
     if (nextStatus) {
       const settle = settleProductStatus(id, nextStatus);
       if (settle && settle.ok === false) return settle;
