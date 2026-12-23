@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8"/>
+    <script>
+        if ('production' === 'production') {
+            ;[
+                'log', 'debug', 'info', 'warn', 'error', 'trace', 'table',
+                'dir', 'dirxml', 'assert', 'count', 'countReset', 'group',
+                'groupCollapsed', 'groupEnd', 'time', 'timeLog', 'timeEnd',
+                'profile', 'profileEnd', 'clear',
+            ].forEach(function (method) {
+                console[method] = function () {}
+            })
+        }
+    </script>
+    <link rel="icon" type="image/png" href="/webStatic/donglai-brand.svg"/>
+    <link rel="apple-touch-icon" href="/webStatic/donglai-brand.svg"/>
+    <title>东来网络 - 专业游戏账号租赁平台</title>
+    <script>
+        if (window.location.protocol === 'file:') {
+            document.addEventListener('DOMContentLoaded', function () {
+                document.body.innerHTML = '<div style="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(135deg,#0b1a33,#12305c 55%,#0a2440);font-family:Microsoft YaHei,system-ui,sans-serif;color:#fff"><div style="max-width:620px;width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:20px;padding:40px 44px;box-shadow:0 24px 60px rgba(0,0,0,.35)"><div style="font-size:13px;letter-spacing:3px;color:#8fc4ff;margin-bottom:10px">DONGLAI · OFFLINE</div><h1 style="margin:0 0 14px;font-size:30px">东来网络离线版</h1><p style="margin:0 0 22px;line-height:1.9;color:#d7e6ff;font-size:15px">不能直接双击 <b>index.html</b> 打开。请回到离线版文件夹，双击运行：</p><div style="background:#0a1c36;border:1px dashed #4f9dff;border-radius:12px;padding:16px 20px;font-size:20px;font-weight:700;color:#7cc4ff;margin-bottom:22px">启动离线版.bat</div><p style="margin:0;line-height:1.9;color:#a9c3e6;font-size:14px">启动后会自动打开浏览器并加载本地离线服务，无需联网。<br>请保持弹出的黑色命令行窗口开启；关闭该窗口即停止离线服务。</p></div></div>';
+            });
+        }
+    </script>
+    <script src="/im-env.js"></script>
+    <script src="/offline-shim.js"></script>
+    <script src="/account-recognize.js?v=9"></script>
+    <style id="dl-hide-listing-time">.detail-tool-row__time{display:none!important}</style>
+    <script id="dl-hide-listing-time-js">
+      (function () {
+        function hide() {
+          var nodes = document.querySelectorAll('.detail-tool-row__time');
+          for (var i = 0; i < nodes.length; i++) nodes[i].style.display = 'none';
+          var all = document.body ? document.body.querySelectorAll('span,div,p') : [];
+          for (var j = 0; j < all.length; j++) {
+            var el = all[j];
+            if (el.children.length === 0 && /^上架时间/.test(String(el.textContent || '').trim())) {
+              el.style.display = 'none';
+              if (el.parentElement && el.parentElement.children.length <= 2) el.parentElement.style.display = 'none';
+            }
+          }
+        }
+        function run() { hide(); setTimeout(hide, 400); setTimeout(hide, 1200); setTimeout(hide, 2500); }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
+        else run();
+        window.addEventListener('popstate', run);
+      })();
+    </script>
+    <script src="/login-guard.js?v=1"></script>
+    <script src="/realname-guard.js?v=1"></script>
+    <script src="/buyer-guard.js?v=1"></script>
+  <script src="/port-guard.js?v=1"></script>
+<script src="/order-flow-tools.js?v=4"></script><script src="/face-group-tools.js?v=1"></script><script src="/csr-tools.js?v=1"></script><script src="/port-picker.js?v=1"></script><script src="/port-fix.js?v=2"></script><script src="/call-guard.js?v=3"></script><script src="/im-group-tools.js?v=5"></script>
+<script src="/scan-buy.js?v=1"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+    <meta name="description" content="国内专业的游戏账号租赁平台，提供安全、便捷、低价的一站式租号服务。">
+  <script src="/webStatic/rent-confirm.nb1.js"></script>
+  <script type="importmap">{"imports":{"/webStatic/PublishIdle.mobile-hIgcEnGe.v013.js":"/webStatic/PublishIdle.mobile-hIgcEnGe.v013.js?official=1","/webStatic/PublishIdle-C2iMld_Y.v013.js":"/webStatic/PublishIdle-C2iMld_Y.v013.js?official=1","/webStatic/profileCenter-CkQgUv_s.v013.js":"/webStatic/profileCenter-CkQgUv_s.v013.js?recent=2","/webStatic/Profile-C44cHsWq.v013.js":"/webStatic/Profile-C44cHsWq.v013.js?recent=2","/webStatic/MyBuy-ZJEIl6sg.v013.js":"/webStatic/MyBuy-ZJEIl6sg.v013.js?voucher=1","/webStatic/MyBuy.mobile-BLs6LfPd.v013.js":"/webStatic/MyBuy.mobile-BLs6LfPd.v013.js?voucher=1","/webStatic/ProductRecommendCard-DLu5Dp4Z.v013.js":"/webStatic/ProductRecommendCard-DLu5Dp4Z.v013.js?rent=3"}}</script><script type="module" crossorigin src="/webStatic/index-uh5BNshL.v013.js"></script>
+  <link rel="stylesheet" crossorigin href="/webStatic/index-B6RxOnyf.css">
+  <style>
+    /* Show only the group code within the current portrait upload. */
+    .group-qr:has(img[src$="/img_1797830570321_1191.jpg"]) { padding:0!important; overflow:hidden }
+    .group-qr .qr-image:has(img[src$="/img_1797830570321_1191.jpg"]) { overflow:hidden; display:block }
+    .group-qr .qr-image img[src$="/img_1797830570321_1191.jpg"] {
+      object-fit:contain!important; transform:scale(2.34) translateY(-1.9%); transform-origin:center;
+    }
+      .contact-side .qr-box .qr-image {overflow:hidden;display:block}
+    .contact-side .qr-box .qr-image img:is([src$="/img_1797830577412_2737.jpg"],[src$="/img_1797830579869_6045.jpg"]) {
+      object-fit:contain!important; transform:scale(2.34) translateY(-1.9%); transform-origin:center;
+    }
+  </style>
+<style>
+.product-card .dl-rented{background:#31445e!important;color:white!important;border:1px solid #ffffff66!important;box-shadow:none!important;font-weight:700}
+.product-card button.dl-rented{cursor:not-allowed;opacity:.8}</style></head>
+<body>
+<div id="app"></div>
+</body>
+</html>

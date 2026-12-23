@@ -159,10 +159,24 @@ function offlineProductList(reqUrl) {
     });
   } catch (e) { logMiss('REAL_LIST_ERR ' + e.message); }
 
+  /* 进行中/已出租的商品不再在主页与列表展示；但精确搜索订单编号时允许查到该订单 */
   const q = get('q').toLowerCase();
+  const orderNoQuery = /^([a-e]{1,2}|s)\d{5,}$/i.test(get('q')) ? q : '';
+  /* 订单编号可能对应已出租/进行中的商品（status 非 active），精确搜索时补入该商品 */
+  if (orderNoQuery) {
+    try {
+      const row = store.db.prepare("SELECT * FROM products WHERE publish_no=? COLLATE NOCASE LIMIT 1").get(orderNoQuery.toUpperCase());
+      if (row && !list.some(x => Number(x.id) === Number(row.id))) {
+        const d = store.toProduct(row, { viewerId: 0 });
+        delete d.__seller; delete d.__payload;
+        list.push(d);
+      }
+    } catch (e) { logMiss('ORDER_NO_SEARCH_ERR ' + e.message); }
+  }
+  list = list.filter(item => !item.is_rented || (orderNoQuery && String(item.publish_no || '').toLowerCase() === orderNoQuery));
   if (q) {
     list = list.filter(item => {
-      const hay = [item.name, item.info && item.info.knife_skin, item.info && item.info.red_skin, item.info && item.info.gold_skin].join(' ').toLowerCase();
+      const hay = [item.name, item.publish_no, item.order_no, item.info && item.info.knife_skin, item.info && item.info.red_skin, item.info && item.info.gold_skin].join(' ').toLowerCase();
       return hay.includes(q);
     });
   }
@@ -410,58 +424,8 @@ function offlineUserAccount(u) {
   };
 }
 
-// 注册短信验证码：复用太空网络（tkwl）后端的阿里云短信服务
-let _spaceSmsSender = null;
-async function sendSmsViaSpaceNetwork(phone, code) {
-  const envPath = '/www/wwwroot/s.pbhysh.com/backend/.env';
-  if (fs.existsSync(envPath)) {
-    const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
-    for (const line of lines) {
-      const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-      if (m && /^ALIBABA_CLOUD_/.test(m[1]) && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
-    }
-  }
-  if (!_spaceSmsSender) {
-    const mod = await import('file:///www/wwwroot/s.pbhysh.com/backend/src/services/sms.js');
-    _spaceSmsSender = mod.sendSmsCode;
-  }
-  return _spaceSmsSender(phone, code);
-}
-
 function offlineAdminApi(req, method, apiPath, body) {
   const p = apiPath.split('?')[0];
-
-  // 登录：离线版不校验验证码，账号密码正确即返回本地管理员
-  if (method === 'POST' && (p === '/xilumarket.user/login' || p === '/xilumarket.user/mobilelogin')) {
-    const b = body && typeof body === 'object' ? body : {};
-    const account = String(b.account || b.mobile || b.username || '').trim();
-    const password = String(b.password || b.code || '').trim();
-    const accountOk = account === OFFLINE_ADMIN.account || account === '13800000000' || account === 'admin@mddjclub.com';
-    const passwordOk = p === '/xilumarket.user/mobilelogin' ? (password === OFFLINE_ADMIN.password || password === '123456') : password === OFFLINE_ADMIN.password;
-    if (accountOk && passwordOk) {
-      return { code: 1, msg: '登录成功', time: nowSeconds(), data: { userinfo: offlineAdminUser() } };
-    }
-    if (p === '/xilumarket.user/mobilelogin') {
-      // 普通用户短信验证码登录
-      const mobile = String(b.mobile || b.account || '').trim();
-      const code = String(b.code || '').trim();
-      if (/^1[3-9]\d{9}$/.test(mobile) && /^\d{6}$/.test(code)) {
-        const cr = adminServer.consumeSmsCode(mobile, code);
-        if (!cr.ok) return { code: 0, msg: cr.msg, time: nowSeconds(), data: null };
-        const u = adminServer.findUserByPhone(mobile);
-        if (!u) return { code: 0, msg: '该手机号尚未注册，请先注册', time: nowSeconds(), data: null };
-        const saved = adminServer.ensureUserToken(u);
-        return { code: 1, msg: '登录成功', time: nowSeconds(), data: { userinfo: offlineUserUserinfo(saved) } };
-      }
-      return { code: 0, msg: '验证码错误或已过期，请重新获取', time: nowSeconds(), data: null };
-    }
-    // 普通用户账号密码登录（手机号注册的账号）
-    const regUser = adminServer.loginUser(account, password);
-    if (regUser) {
-      return { code: 1, msg: '登录成功', time: nowSeconds(), data: { userinfo: offlineUserUserinfo(regUser) } };
-    }
-    return { code: 0, msg: '账号或密码错误，请检查手机号/账号与密码', time: nowSeconds(), data: null };
-  }
 
   const tokenUser = getOfflineUserByReq(req);
   if (tokenUser && !isOfflineAdmin(req)) {
@@ -605,7 +569,7 @@ function mainSiteOverride(apiPath) {
         } catch (e) {}
       }
     }
-    return { code: 1, msg: '', time: nowSeconds(), data: { apply: { apply_status: '1', apply_rate: '1.5', apply_small_money: '10', apply_large_money: '2000.00', apply_daily_num: '5', apply_rule: '1.单笔最高提现2000元，单笔最低提现10元。\n2.提现收取1.5%手续费\n3.银行卡提现24小时内到账，支付宝72小时内到账。\n4.在平台注册满24小时后可申请提现。' } } };
+    return { code: 1, msg: '', time: nowSeconds(), data: { apply: { apply_status: '1', apply_rate: '5', apply_small_money: '10', apply_large_money: '2000.00', apply_daily_num: '5', apply_rule: '1.单笔最高提现2000元，单笔最低提现10元。\n2.本平台除提现收取5%提现手续费外，不收取其他任何费用。\n3.银行卡提现24小时内到账，支付宝72小时内到账。\n4.在平台注册满24小时后可申请提现。\n5.请检查名字和账户是否填写正确，填写错误可能导致提现失败或资金转入他人账户。' } } };
   }
   if (p === '/xilumarket.game_account_import/import_options') {
     return { code: 1, msg: '', time: nowSeconds(), data: { qq: false, wechat: false } };
@@ -654,11 +618,14 @@ function handleApi(req, res, pathname, search) {
     res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' });
     return res.end();
   }
-  const respond = (method, body) => {
+  const respond = async (method, body) => {
     const p0 = apiPath.split('?')[0];
     // 真实业务接口（注册登录 / 发布 / 下单 / 支付 / 钱包 / 消息等）
     try {
-      const realResult = shopApi.handleApi(req, method, apiPath, body);
+      if (p0 === '/xilumarket.order/voucher') {
+        return sendJson(res, 200, { code: 0, msg: '兑换码功能已关闭', time: nowSeconds(), data: null });
+      }
+      const realResult = await shopApi.handleApi(req, method, apiPath, body);
       if (realResult) return sendJson(res, 200, rewriteStrings(realResult));
     } catch (e) {
       logMiss('SHOP_API_ERR ' + apiPath + ' ' + ((e && e.stack) || e));
@@ -731,42 +698,6 @@ function handleApi(req, res, pathname, search) {
         return sendJson(res, 200, { code: 0, msg: '请先登录（离线版超级管理员）再签到', time: nowSeconds(), data: null });
       }
       return sendJson(res, 200, { code: 1, msg: '签到成功', time: nowSeconds(), data: { signed_in: true, sign_in_days: 1, points: 999999, lottery_chances: adminServer.getLotteryChances() } });
-    }
-    // 注册短信验证码：接入太空网络（tkwl）的阿里云短信接口
-    if (method === 'POST' && p0 === '/sms/send') {
-      (async () => {
-        try {
-          const b = body && typeof body === 'object' ? body : {};
-          const mobile = String(b.mobile || '').trim();
-          if (!/^1[3-9]\d{9}$/.test(mobile)) return sendJson(res, 200, { code: 0, msg: '请输入正确的手机号', time: nowSeconds(), data: null });
-          if (adminServer.findUserByPhone(mobile)) return sendJson(res, 200, { code: 0, msg: '该手机号已注册，请直接登录', time: nowSeconds(), data: null });
-          const rate = adminServer.checkSmsRate(mobile);
-          if (!rate.ok) return sendJson(res, 200, { code: 0, msg: rate.msg, time: nowSeconds(), data: null });
-          const code = String(Math.floor(100000 + Math.random() * 900000));
-          await sendSmsViaSpaceNetwork(mobile, code);
-          adminServer.saveSmsCode(mobile, code);
-          return sendJson(res, 200, { code: 1, msg: '验证码已发送，5 分钟内有效', time: nowSeconds(), data: null });
-        } catch (e) {
-          logMiss('SMS_SEND_ERR ' + ((e && e.message) || e));
-          return sendJson(res, 200, { code: 0, msg: '短信发送失败：' + ((e && e.message) || '未知错误'), time: nowSeconds(), data: null });
-        }
-      })();
-      return;
-    }
-    // 注册（校验短信验证码，保存到离线本地用户）
-    if (method === 'POST' && p0 === '/xilumarket.user/register') {
-      const b = body && typeof body === 'object' ? body : {};
-      const mobile = String(b.mobile || '').trim();
-      const password = String(b.password || '');
-      const code = String(b.code || '').trim();
-      if (!/^1[3-9]\d{9}$/.test(mobile)) return sendJson(res, 200, { code: 0, msg: '请输入正确的手机号', time: nowSeconds(), data: null });
-      if (password.length < 6) return sendJson(res, 200, { code: 0, msg: '密码至少 6 位', time: nowSeconds(), data: null });
-      if (!/^\d{6}$/.test(code)) return sendJson(res, 200, { code: 0, msg: '请输入 6 位短信验证码', time: nowSeconds(), data: null });
-      if (adminServer.findUserByPhone(mobile)) return sendJson(res, 200, { code: 0, msg: '该手机号已注册，请直接登录', time: nowSeconds(), data: null });
-      const cr = adminServer.consumeSmsCode(mobile, code);
-      if (!cr.ok) return sendJson(res, 200, { code: 0, msg: cr.msg, time: nowSeconds(), data: null });
-      const u = adminServer.registerUser({ mobile, password });
-      return sendJson(res, 200, { code: 1, msg: '注册成功，请登录', time: nowSeconds(), data: { userinfo: offlineUserUserinfo(u) } });
     }
     const siteResult = mainSiteOverride(apiPath);
     if (siteResult) return sendJson(res, 200, rewriteStrings(siteResult));
@@ -1030,7 +961,7 @@ const server = http.createServer((req, res) => {
   if (pathname !== '/') {
     const rel = pathname.replace(/^\/+/, '');
     const filePath = safeJoin(ROOT, rel);
-    if(filePath && path.basename(filePath)==='footer-settings.js'){res.writeHead(404);return res.end()}
+    if (filePath && /^(?:data[\\/]|admin_data\.json$|offline-server\.log$|(?:server|sms-service|shop-api|shop-store|admin-server|im-hub|rental-vouchers|pay-manual|footer-settings)\.js$)/i.test(path.relative(ROOT,filePath))){res.writeHead(404);return res.end()}
     if (filePath && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
       if (serveFile(res, filePath)) return;
     }

@@ -76,6 +76,9 @@ function createImHub(store) {
   }
 
   /* ---------- 基础查询 ---------- */
+  function platformSuperAdmin() {
+    return raw.get("SELECT * FROM users WHERE mobile='17585520396'") || adminRow();
+  }
   function adminRow() {
     return raw.get('SELECT * FROM users WHERE is_admin=1 ORDER BY id ASC LIMIT 1') || raw.get('SELECT * FROM users WHERE id=1') || null;
   }
@@ -218,7 +221,8 @@ function createImHub(store) {
   /* 发布订单（账号）时直接创建订单群聊 */
   function ensureProductGroup(product, sellerUser) {
     if (!product) return null;
-    const admin = adminRow();
+    /* 群内只自动拉入指定管理员（手机号 17585520396） */
+    const admin = platformSuperAdmin();
     let s = raw.get("SELECT * FROM im_sessions WHERE product_id=? AND kind IN ('product','order') ORDER BY id ASC LIMIT 1", Number(product.id) || 0);
     if (!s) {
       const no = product.publish_no || ('#' + product.id);
@@ -237,12 +241,12 @@ function createImHub(store) {
   /* 关联订单：复用发布时创建的群，并把买家等关联用户直接拉进群聊 */
   function ensureOrderGroup(order) {
     if (!order) return null;
-    const admin = adminRow();
+    const admin = platformSuperAdmin();
     let s = null;
     if (order.product_id) s = raw.get("SELECT * FROM im_sessions WHERE product_id=? AND kind IN ('product','order') ORDER BY id ASC LIMIT 1", Number(order.product_id));
     if (!s) s = raw.get("SELECT * FROM im_sessions WHERE order_id=? ORDER BY id ASC LIMIT 1", Number(order.id));
     if (!s) {
-      s = createSessionRow({ type: 'group', kind: 'order', title: '订单群 · ' + (order.order_no || ('#' + order.id)), order_id: order.id, order_no: order.order_no || '', product_id: order.product_id || 0 });
+      s = createSessionRow({ type: 'group', kind: 'order', title: '订单群 · ' + handoverOrderInfo(order).no, order_id: order.id, order_no: order.order_no || '', product_id: order.product_id || 0 });
       if (order.seller_user_id) addMember(s.id, order.seller_user_id, 'seller');
       if (order.user_id) addMember(s.id, order.user_id, 'buyer');
       if (admin) addMember(s.id, admin.id, 'csr');
@@ -252,7 +256,7 @@ function createImHub(store) {
       return s;
     }
     raw.run('UPDATE im_sessions SET order_id=?, order_no=?, title=?, updated_at=? WHERE id=?',
-      Number(order.id) || 0, order.order_no || '', '订单群 · ' + (order.order_no || ('#' + order.id)), nowStr(), s.id);
+      Number(order.id) || 0, order.order_no || '', '订单群 · ' + handoverOrderInfo(order).no, nowStr(), s.id);
     const buyerAdded = order.user_id ? addMember(s.id, order.user_id, 'buyer') : false;
     const sellerAdded = order.seller_user_id ? addMember(s.id, order.seller_user_id, 'seller') : false;
     if (admin) addMember(s.id, admin.id, 'csr');
@@ -284,7 +288,7 @@ function createImHub(store) {
         publishNo = String((snap.product && (snap.product.publish_no || snap.product.publishNo)) || snap.publish_no || '');
       } catch (e) {}
     }
-    const no = publishNo || String(order.order_no || ('#' + order.id));
+    const no = publishNo || String(order.order_no || '') || ('#' + order.id);
     const cents = Number(order.pay_cents) > 0 ? Number(order.pay_cents) : (Number(order.rent_cents) || 0);
     const amount = formatHandoverAmount(cents);
     const completed = Number(order.state) === 3 || Number(order.order_status) === 3;
@@ -298,16 +302,17 @@ function createImHub(store) {
   }
   function ensureHandoverGroup(order, actor) {
     if (!order) return null;
-    const admins = adminRowsAll();
-    const admin = admins[0] || adminRow();
+    const admin = platformSuperAdmin();
     const info = handoverOrderInfo(order);
-    let s = raw.get("SELECT * FROM im_sessions WHERE kind='handover' AND order_id=? ORDER BY id ASC LIMIT 1", Number(order.id));
+    /* 订单群即交易群：优先复用发布时创建的那个群，不再单独建“交易群” */
+    let s = raw.get("SELECT * FROM im_sessions WHERE kind IN ('product','order') AND (order_id=? OR (product_id>0 AND product_id=?)) ORDER BY id ASC LIMIT 1", Number(order.id), Number(order.product_id) || 0);
+    if (!s) s = raw.get("SELECT * FROM im_sessions WHERE kind='handover' AND order_id=? ORDER BY id ASC LIMIT 1", Number(order.id));
     if (!s) {
-      s = createSessionRow({ type: 'group', kind: 'handover', title: info.title, order_id: order.id, order_no: order.order_no || '', product_id: order.product_id || 0 });
+      s = createSessionRow({ type: 'group', kind: 'order', title: info.title, order_id: order.id, order_no: order.order_no || '', product_id: order.product_id || 0 });
       if (order.user_id) addMember(s.id, order.user_id, 'buyer');
       if (order.seller_user_id) addMember(s.id, order.seller_user_id, 'seller');
       if (actor && actor.id) addMember(s.id, actor.id, 'user');
-      for (const a of admins) addMember(s.id, a.id, 'csr');
+      if (admin) addMember(s.id, admin.id, 'csr');
       const msg = insertMessage(s.id, admin ? admin.id : 0, 'default', '上号对接群已创建（' + info.no + '  ' + info.amount + '），已分配平台客服，请在此对接上号。');
       raw.run('UPDATE im_sessions SET last_msg_at=? WHERE id=?', nowSec(), s.id);
       s = getSession(s.id);
@@ -320,7 +325,7 @@ function createImHub(store) {
     if (order.user_id) added = addMember(s.id, order.user_id, 'buyer') || added;
     if (order.seller_user_id) added = addMember(s.id, order.seller_user_id, 'seller') || added;
     if (actor && actor.id) added = addMember(s.id, actor.id, 'user') || added;
-    for (const a of admins) added = addMember(s.id, a.id, 'csr') || added;
+    if (admin) added = addMember(s.id, admin.id, 'csr') || added;
     s = getSession(s.id);
     if (added) {
       for (const m of membersOf(s.id)) sendToUser(m.user_id, { a: 'reload_session_list', data: {} });
@@ -370,11 +375,18 @@ function createImHub(store) {
   }
 
   /* ---------- 会话信息（对齐前端原生 IM 数据结构） ---------- */
+  function groupDisplayName(session) {
+    if (session.order_id && ['product','order'].includes(session.kind)) {
+      const order = raw.get('SELECT id, product_id, snapshot, order_no FROM orders WHERE id=?', session.order_id);
+      if (order) return '订单群 · ' + handoverOrderInfo(order).no;
+    }
+    return session.title || '订单群';
+  }
   function sessionInfo(session, viewerId) {
     const members = membersOf(session.id);
     const base = { id: session.id, type: session.type || 'single', chat_id: 0, top: 0, chat_closed: 0, block_messages: 0, shield: 0, bio: '' };
     if (session.type === 'group') {
-      const info = { id: session.id, nickname: session.title || '订单群', avatar: LOGO, user_count: Math.max(2, members.length), type: 'group', is_order_group: 0, bio: '' };
+      const info = { id: session.id, nickname: groupDisplayName(session), avatar: LOGO, user_count: Math.max(2, members.length), type: 'group', is_order_group: session.order_id ? 1 : 0, bio: session.order_id ? ('xilumarket_order:' + session.order_id) : '' };
       base.sessionUser = info;
       base.groupChatInfo = info;
       if (session.order_id) {
@@ -557,6 +569,7 @@ function createImHub(store) {
         }
       }
       if (!session) return;
+      if (memberOf(session.id, user.id)) raw.run('UPDATE im_members SET hidden=0 WHERE session_id=? AND user_id=? AND hidden=1', session.id, user.id);
       conn.activeSessionId = session.id;
       const last = lastMessageRow(session.id);
       sendJsonWs(conn, {
@@ -651,10 +664,24 @@ function createImHub(store) {
       return;
     }
     if (c === 'User' && a === 'sessionOperation') {
-      const sid = Number(d.id) || 0;
       const action = String(d.action || '');
-      if (sid && memberOf(sid, user.id) && (action === 'delete' || action === 'remove')) {
+      /* 兼容前端可能传 chat_id / session_id / order_id 的情况 */
+      let sid = Number(d.id) || Number(d.session_id) || Number(d.chat_id) || 0;
+      if ((!sid || !memberOf(sid, user.id)) && Number(d.chat_id)) sid = Number(d.chat_id);
+      if ((!sid || !memberOf(sid, user.id)) && Number(d.order_id)) {
+        const byOrder = raw.get("SELECT s.id FROM im_sessions s WHERE s.order_id=? ORDER BY s.id ASC LIMIT 1", Number(d.order_id));
+        if (byOrder) sid = byOrder.id;
+      }
+      if (!sid && Number(d.order_no)) {
+        const byNo = raw.get("SELECT s.id FROM im_sessions s WHERE s.order_no=? ORDER BY s.id ASC LIMIT 1", String(d.order_no));
+        if (byNo) sid = byNo.id;
+      }
+      const wantRemove = /remove|delete|hide/i.test(action);
+      if (sid && memberOf(sid, user.id) && wantRemove) {
         raw.run('UPDATE im_members SET hidden=1 WHERE session_id=? AND user_id=?', sid, user.id);
+        console.log('[im] remove session sid=' + sid + ' user=' + user.id);
+      } else {
+        console.log('[im] remove skipped sid=' + sid + ' action=' + action + ' user=' + user.id + ' data=' + JSON.stringify(d).slice(0, 200));
       }
       sendJsonWs(conn, { a: 'session-operation-tips', data: { type: 'success', msg: '操作成功' } });
       sendJsonWs(conn, { a: 'reload_session_list', data: {} });
@@ -680,14 +707,47 @@ function createImHub(store) {
     }
     if (c === 'User' && a === 'search') {
       const kw = String(d.keyword || '').trim().toLowerCase();
-      const list = sessionListForUser(user);
+      /* 搜索包含已被移除的会话，输入订单编号也能找回 */
+      const list = raw.all("SELECT s.* FROM im_members m JOIN im_sessions s ON s.id=m.session_id WHERE m.user_id=? ORDER BY s.last_msg_at DESC, s.id DESC LIMIT 200", user.id).map((s2) => sessionListItem(s2, user.id));
       const matched = kw ? list.filter((it) => {
         const info = it.sessionInfo || {};
-        const name = String((info.pushUser && info.pushUser.nickname) || (info.sessionUser && info.sessionUser.nickname) || (info.orderGroup && info.orderGroup.order_no) || '').toLowerCase();
+        const name = String((info.pushUser && info.pushUser.nickname) || (info.sessionUser && info.sessionUser.nickname) || (info.groupChatInfo && info.groupChatInfo.nickname) || (info.orderGroup && info.orderGroup.order_no) || '').toLowerCase();
         const prev = String(it.lastMessage && it.lastMessage.last_message || '').toLowerCase();
         return name.includes(kw) || prev.includes(kw);
       }) : [];
-      sendJsonWs(conn, { a: 'user_search', data: { services: [], friends: [], groups: [], sessions: matched, singleUsers: [] } });
+      /* 信封结构与 load_session_list 一致：data.data 放类型标记，data 根放结果字段 */
+      sendJsonWs(conn, { a: 'user_search', data: { data: { type: 'all' }, lately_session: matched, group_chat: [] } });
+      return;
+    }
+
+    /* ---------- 通讯录搜索：订单群（编号/标题）+ 用户，含已被移除的会话 ---------- */
+    if (c === 'User' && a === 'searchNewContact') {
+      const kw = String(d.keyword || '').trim();
+      const type = String(d.type || 'friends').toLowerCase();
+      const kwl = kw.toLowerCase();
+      const res = [];
+      if (kw) {
+        const gses = raw.all("SELECT DISTINCT s.* FROM im_sessions s JOIN im_members m ON m.session_id=s.id AND m.user_id=? WHERE s.type='group' ORDER BY s.last_msg_at DESC, s.id DESC", user.id);
+        for (const ses of gses) {
+          const name = String(ses.title || '').toLowerCase();
+          const no = String(ses.order_no || '').toLowerCase();
+          if (!name.includes(kwl) && !no.includes(kwl)) continue;
+          const members = membersOf(ses.id);
+          const isOrder = ses.order_id && ['product', 'order'].includes(ses.kind);
+          res.push({ id: ses.id, nickname: groupDisplayName(ses), avatar: LOGO, type: 'group', user_count: Math.max(2, members.length), max_user_count: Math.max(2, members.length), bio: isOrder ? ('订单编号 ' + (ses.order_no || '')) : '', is_group_user: 1 });
+          if (res.length >= 20) break;
+        }
+        if (type.indexOf('group') < 0) {
+          const us = raw.all("SELECT id,nickname,avatar,mobile,username FROM users WHERE status='正常' AND id<>? LIMIT 1000", user.id);
+          for (const u2 of us) {
+            const hit = (String(u2.mobile || '') === kw) || (String(u2.username || '') === kw) || (String(u2.id) === kw) || String(u2.nickname || '').toLowerCase().includes(kwl);
+            if (!hit) continue;
+            res.push({ id: u2.id, nickname: u2.nickname || '用户', avatar: u2.avatar || LOGO, type: 'user', bio: '', is_friend: 1 });
+            if (res.length >= 40) break;
+          }
+        }
+      }
+      sendJsonWs(conn, { a: 'search_new_contact', data: { res: res } });
       return;
     }
   }
@@ -738,7 +798,7 @@ function createImHub(store) {
 
   /* ---------- 客服工作台（管理后台） ---------- */
   function sessionTitleOf(session, members) {
-    if (session.type === 'group') return session.title || '订单群';
+    if (session.type === 'group') return groupDisplayName(session);
     const admin = adminRow() || {};
     const other = members.find((m) => Number(m.user_id) !== Number(admin.id)) || members[0] || {};
     const label = session.kind === 'service' ? CSR_NAME + ' 会话' : '私聊';
@@ -955,8 +1015,28 @@ function createImHub(store) {
     ensureProductGroupById,
     ensureOrderGroupById,
     ensureHandoverGroup,
+    ensureDirectSession,
+    notifySessionList: function (uid) { sendToUser(Number(uid) || 0, { a: 'reload_session_list', data: {} }); },
     syncHandoverTitleByOrder,
-    handoverOrderInfo
+    handoverOrderInfo,
+    dissolveSession: function (sessionId) {
+      const sid = Number(sessionId) || 0;
+      const ss = getSession(sid);
+      if (!ss) return { ok: false, msg: '会话不存在' };
+      const ms = membersOf(sid);
+      raw.run('DELETE FROM im_members WHERE session_id=?', sid);
+      raw.run('DELETE FROM im_messages WHERE session_id=?', sid);
+      raw.run('DELETE FROM im_sessions WHERE id=?', sid);
+      for (const m of ms) { try { sendToUser(m.user_id, { a: 'reload_session_list', data: {} }); } catch (e) {} }
+      return { ok: true };
+    },
+    sendCustomMessage: function (sessionId, senderId, type, message) {
+      const ss = getSession(Number(sessionId) || 0);
+      if (!ss) return null;
+      const row = insertMessage(ss.id, Number(senderId) || 0, type || 'default', message);
+      if (row) { try { broadcastMessage(ss, row); } catch (e) {} }
+      return row;
+    }
   };
 }
 

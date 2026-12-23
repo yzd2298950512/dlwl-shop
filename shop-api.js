@@ -149,6 +149,18 @@ function createShopApi(store, rootDir, imHub) {
   const q1 = (sql, ...args) => store.raw.get(sql, ...args);
   const qa = (sql, ...args) => store.raw.all(sql, ...args);
   const qr = (sql, ...args) => store.raw.run(sql, ...args);
+  store.db.exec(`CREATE TABLE IF NOT EXISTS lottery_withdraw_coupons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,win_id INTEGER NOT NULL UNIQUE,
+    expires INTEGER NOT NULL,withdrawal_id INTEGER UNIQUE,discount_cents INTEGER,used_at TEXT);
+    CREATE INDEX IF NOT EXISTS lottery_coupons_owner ON lottery_withdraw_coupons(user_id,expires);`);
+  const withdrawPrize = readCachedGet('/xilumarket.engagement/lottery_prizes')?.list?.find(x=>x.id===3 && x.coupon?.type===3);
+  function couponInfo(row,fee=0) {
+    const status=row.withdrawal_id?1:row.expires<=nowSec()?2:0;
+    return {...withdrawPrize?.coupon,id:row.id,type:3,name:'提现减免券',status,status_text:['未使用','已使用','已过期'][status],
+      expiretime:row.expires,expiretime_text:fmtTs(row.expires),min_fee:'0.00',max_discount:'20.00',discount_value:'20.00',
+      discount_amount:yuan(Math.min(2000,fee)),rule:'抵扣提现手续费，最高减免20元，限用一次'};
+  }
+  const feeFor=cents=>Math.round(cents*5/100);
   function pageArgs(q, defPer) {
     const page = Math.max(1, Number(q.get('page') || q.get('current_page') || 1) || 1);
     const per = Math.min(100, Math.max(1, Number(q.get('pagesize') || q.get('pageSize') || q.get('per_page') || defPer || 10) || (defPer || 10)));
@@ -310,10 +322,22 @@ function createShopApi(store, rootDir, imHub) {
     { id: 7, name: '邮政EMS', code: 'EMS' }, { id: 8, name: '极兔速递', code: 'JTSD' }
   ];
   const BANKS = [
-    { id: 1, name: '中国工商银行', code: 'ICBC' }, { id: 2, name: '中国建设银行', code: 'CCB' }, { id: 3, name: '中国农业银行', code: 'ABC' },
-    { id: 4, name: '中国银行', code: 'BOC' }, { id: 5, name: '招商银行', code: 'CMB' }, { id: 6, name: '交通银行', code: 'BOCOM' },
-    { id: 7, name: '中国邮政储蓄银行', code: 'PSBC' }, { id: 8, name: '平安银行', code: 'PAB' }, { id: 9, name: '浦发银行', code: 'SPDB' },
-    { id: 10, name: '中信银行', code: 'CITIC' }, { id: 11, name: '中国民生银行', code: 'CMBC' }, { id: 12, name: '兴业银行', code: 'CIB' }
+    { id: 1, name: '中国工商银行', code: 'ICBC', bin: ['622200','622202','622203','622208','621226','620200','621721','621723','622210','622211','955880'] },
+    { id: 2, name: '中国农业银行', code: 'ABC', bin: ['622848','622845','622846','622849','621282','621336','623052','95599'] },
+    { id: 3, name: '中国银行', code: 'BOC', bin: ['621661','621660','621663','621667','621785','622760','622761','622762','622763','456351','601382'] },
+    { id: 4, name: '中国建设银行', code: 'CCB', bin: ['621700','622700','622280','436742','436745','621081','621082','621466','621467','622966','622988'] },
+    { id: 5, name: '交通银行', code: 'BOCOM', bin: ['622260','622261','622262','621002','621069','621436','621335'] },
+    { id: 6, name: '招商银行', code: 'CMB', bin: ['622588','622576','622577','622578','622579','621286','621483','621485','621486','622575'] },
+    { id: 7, name: '中国邮政储蓄银行', code: 'PSBC', bin: ['622188','622150','622151','622199','621098','621095','621599','621798','621799','622812','95580'] },
+    { id: 8, name: '中国民生银行', code: 'CMBC', bin: ['622622','622617','622619','622620','621691','421393','415599'] },
+    { id: 9, name: '兴业银行', code: 'CIB', bin: ['622908','622909','622906','621084','621043','621083','438588'] },
+    { id: 10, name: '中信银行', code: 'CITIC', bin: ['622690','622691','622692','622696','622698','622998','621771','621772','442729','433669'] },
+    { id: 11, name: '浦发银行', code: 'SPDB', bin: ['622521','622522','622523','621390','621351','621792','622600','622601'] },
+    { id: 12, name: '平安银行', code: 'PAB', bin: ['622155','622156','622297','622983','621626','622535','622536'] },
+    { id: 13, name: '广发银行', code: 'CGB', bin: ['622568','622569','622570','621462','621463','621464','436768'] },
+    { id: 14, name: '华夏银行', code: 'HXB', bin: ['622630','622631','622632','622633','621222','621020','621021','623020'] },
+    { id: 15, name: '中国光大银行', code: 'CEB', bin: ['622660','622661','622662','622663','622664','622665','622666','622667','622668','622669','621489','621492','620535'] },
+    { id: 16, name: '北京银行', code: 'BOB', bin: ['621468','622850','622851','602969','621030','621469'] }
   ];
   const AFTERSALE_CONFIG = {
     reason: [
@@ -468,7 +492,7 @@ function createShopApi(store, rootDir, imHub) {
       const ck = checkIdNumber(idNo);
       if (!ck.ok) return ck;
     } else if (idNo.length < 5) return { ok: false, msg: '请填写正确的证件号码' };
-    if (store.idcardUsedByOther(idNo, user ? user.id : 0)) return { ok: false, msg: '该证件号已被其他账号实名认证' };
+    // 证件号码允许被多个账号重复使用（按运营要求放开）
     return { ok: true, name, idType, idNo };
   }
   function getRealnameRecord(token) {
@@ -504,7 +528,59 @@ function createShopApi(store, rootDir, imHub) {
     };
   }
 
-  function handleApi(req, method, apiPath, body) {
+  /* ---------- 阿里云号码隐私保护（AXB 隐私号） ---------- */
+  function readCallConfig() {
+    try {
+      const fsp = require('fs');
+      const p2 = rootDir + '/data/privacy_call.json';
+      if (!fsp.existsSync(p2)) return { service_phone: '17585520396', aliyun: {} };
+      const j = JSON.parse(fsp.readFileSync(p2, 'utf8') || '{}');
+      return { service_phone: String(j.service_phone || '17585520396'), aliyun: j.aliyun || {} };
+    } catch (e) {
+      return { service_phone: '17585520396', aliyun: {} };
+    }
+  }
+  function aliyunPercentEncode(v) {
+    return encodeURIComponent(String(v)).replace(/[!'()*]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); });
+  }
+  function aliyunBindAxb(cfg, aPhone, bPhone, expireAtSec) {
+    return new Promise(function (resolve, reject) {
+      const crypto = require('crypto');
+      const https = require('https');
+      const params = {
+        AccessKeyId: cfg.access_key_id,
+        Action: 'BindAxb',
+        Format: 'JSON',
+        RegionId: cfg.region_id || 'cn-hangzhou',
+        SignatureMethod: 'HMAC-SHA1',
+        SignatureNonce: String(Date.now()) + Math.random().toString(36).slice(2, 8),
+        SignatureVersion: '1.0',
+        Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        Version: '2017-05-25',
+        PoolKey: cfg.pool_key,
+        PhoneNoA: aPhone,
+        PhoneNoB: bPhone,
+        ExpireTime: new Date((Number(expireAtSec) || Math.floor(Date.now() / 1000) + 7200) * 1000).toISOString().replace('T', ' ').slice(0, 19)
+      };
+      if (cfg.expect_city) params.ExpectCity = cfg.expect_city;
+      const keys = Object.keys(params).sort();
+      const canonical = keys.map(function (k) { return aliyunPercentEncode(k) + '=' + aliyunPercentEncode(params[k]); }).join('&');
+      const stringToSign = 'GET&' + aliyunPercentEncode('/') + '&' + aliyunPercentEncode(canonical);
+      const signature = crypto.createHmac('sha1', cfg.access_key_secret + '&').update(stringToSign).digest('base64');
+      const url = 'https://dyplsapi.aliyuncs.com/?Signature=' + aliyunPercentEncode(signature) + '&' + canonical;
+      const req2 = https.get(url, function (res2) {
+        let buf = '';
+        res2.on('data', function (d) { buf += d; });
+        res2.on('end', function () {
+          try { resolve(JSON.parse(buf)); } catch (e) { reject(new Error('aliyun parse fail: ' + buf.slice(0, 200))); }
+        });
+      });
+      req2.on('error', reject);
+      req2.setTimeout(8000, function () { req2.destroy(new Error('aliyun timeout')); });
+    });
+  }
+
+  async function handleApi(req, method, apiPath, body) {
     const u = new URL(apiPath, 'http://local.invalid');
     const p = u.pathname;
     const q = u.searchParams;
@@ -516,9 +592,10 @@ function createShopApi(store, rootDir, imHub) {
     if (p === '/sms/captcha_config' && method === 'GET') return ok({ enabled: false, app_id: '' });
     if (p === '/sms/send' && method === 'POST') {
       const mobile = String(b.mobile || '').trim();
-      if (!/^1[3-9]\d{9}$/.test(mobile)) return fail('请输入正确的手机号');
-      return ok({ dev: true }, '验证码已发送（当前为无短信模式，验证码固定为 123456，5 分钟内有效）');
+      const event = String(b.event || '');
+      return store.sms.send(mobile,event,clientIp(req)).then(error=>error?fail(error):ok({expires_in:300},'验证码已发送，5 分钟内有效'));
     }
+    if (p === '/sms/check' || p === '/user/changemobile') return fail('暂不支持在线换绑，请联系客服');
     if (p === '/xilumarket.user/register' && method === 'POST') {
       const mobile = String(b.mobile || '').trim();
       const password = String(b.password || '');
@@ -528,11 +605,26 @@ function createShopApi(store, rootDir, imHub) {
       const blocked = store.isBlacklisted({ mobile, ip });
       if (blocked) return fail(blocked.type === 'mobile' ? '该手机号已被列入黑名单，无法注册本平台' : '当前网络 IP 已被列入黑名单，无法注册本平台');
       if (password.length < 6) return fail('密码至少 6 位');
-      if (code !== '123456') return fail('验证码错误（当前为无短信模式，验证码固定为 123456）');
+      if(!store.sms.consume(mobile,'register',code))return fail('验证码错误或已过期');
       const r = store.registerUser({ mobile, password });
       if (!r.ok) return fail(r.msg);
+      const inviteCode = String(b.puser_code || b.invite_code || b.invite || b.share_code || q.get('invite') || q.get('share_code') || '').trim();
+      if (inviteCode) { try { store.bindInviter(r.user.id, inviteCode); } catch (e) {} }
       store.setUserIp(r.user.id, ip, true);
       return ok({ userinfo: userinfoPayload(r.user) }, '注册成功，请登录');
+    }
+    /* 扫码注册 = 购买订单 */
+    if (p === '/xilumarket.scan/purchase' && method === 'POST') {
+      const r = store.scanPurchase({ mobile: b.mobile, password: b.password, code: b.code, productId: b.product_id || b.productId || b.id });
+      if (!r.ok) return fail(r.msg, r.code || 0);
+      try { if (imHub) imHub.ensureOrderGroupById(r.order.id); } catch (e) {}
+      return ok({ userinfo: userinfoPayload(r.user), order: { id: r.order.id, order_no: r.order.order_no, state: Number(r.order.state) } }, '注册成功，订单已开通');
+    }
+    if (p === '/xilumarket.user/check_mobile') {
+      const mobile = String(b.mobile || q.get('mobile') || '').trim();
+      if (!/^1[3-9]\d{9}$/.test(mobile)) return fail('请输入正确的手机号');
+      const exists = !!q1('SELECT id FROM users WHERE mobile=?', mobile);
+      return ok({ mobile, registered: exists }, exists ? '已注册' : '该号码还未注册');
     }
     if (p === '/xilumarket.user/login' && method === 'POST') {
       const account = String(b.account || b.mobile || b.username || '').trim();
@@ -541,6 +633,7 @@ function createShopApi(store, rootDir, imHub) {
       const r = store.loginUser(account, password);
       if (!r.ok) return fail(r.msg);
       store.setUserIp(r.user.id, clientIp(req), false);
+      try { const ic = String(b.puser_code || b.share_code || q.get('invite') || q.get('share_code') || '').trim(); if (ic) store.bindInviter(r.user.id, ic); } catch (e) {}
       return ok({ userinfo: userinfoPayload(r.user) }, '登录成功');
     }
     if (p === '/xilumarket.user/mobilelogin' && method === 'POST') {
@@ -549,13 +642,15 @@ function createShopApi(store, rootDir, imHub) {
       const r = store.loginByMobileCode(mobile, code);
       if (!r.ok) return fail(r.msg);
       store.setUserIp(r.user.id, clientIp(req), false);
+      try { const ic = String(b.puser_code || b.share_code || q.get('invite') || q.get('share_code') || '').trim(); if (ic) store.bindInviter(r.user.id, ic); } catch (e) {}
       return ok({ userinfo: userinfoPayload(r.user) }, '登录成功');
     }
     if (p === '/xilumarket.user/resetpassword' && method === 'POST') {
       const mobile = String(b.mobile || '').trim();
       const code = String(b.code || '').trim();
       const password = String(b.password || b.new_password || '');
-      if (code !== '123456') return fail('验证码错误（当前为无短信模式，验证码固定为 123456）');
+      if(password.length<6)return fail('密码至少 6 位');
+      if(!store.sms.consume(mobile,'resetpwd',code))return fail('验证码错误或已过期');
       const r = store.resetPassword(mobile, password);
       if (!r.ok) return fail(r.msg);
       return ok(null, '密码已重置，请使用新密码登录');
@@ -580,6 +675,274 @@ function createShopApi(store, rootDir, imHub) {
       store.audit('实名验证完成', '用户 ID ' + rec.userId, rec.username + ' ' + store.maskIdcard(rec.idcardNo));
       return ok({ verified: true }, '实名验证完成');
     }
+    if (p === '/xilumarket.product/qr' && method === 'GET') {
+      const q = query(apiPath);
+      const qr = store.ensureProductQr(Number(q.get('id') || q.get('product_id') || 0));
+      if (!qr) return fail('二维码生成失败，请稍后重试');
+      return ok(qr);
+    }
+    /* 订单群内联系对方：创建/复用与号主或打手的私聊 */
+    if (p === '/xilumarket.im/contact_peer' && method === 'POST') {
+      if (!user) return fail('请先登录', 401);
+      const kw = String(b.keyword || b.session_id || '').trim();
+      if (!kw) return fail('缺少群聊标识');
+      let srow = null;
+      if (/^\d+$/.test(kw)) srow = q1('SELECT * FROM im_sessions WHERE id=?', Number(kw));
+      if (!srow) srow = q1('SELECT * FROM im_sessions WHERE title LIKE ? ORDER BY id DESC LIMIT 1', '%' + kw + '%');
+      if (!srow) return fail('群聊不存在');
+      const order = srow.order_id ? q1('SELECT * FROM orders WHERE id=?', Number(srow.order_id)) : null;
+      const prod = (!order && srow.product_id) ? q1('SELECT * FROM products WHERE id=?', Number(srow.product_id)) : null;
+      let peerId = 0;
+      if (order) {
+        if (Number(order.user_id) === Number(user.id)) peerId = Number(order.seller_user_id) || 0;
+        else if (Number(order.seller_user_id) === Number(user.id)) peerId = Number(order.user_id) || 0;
+      }
+      if (!peerId && prod && Number(prod.user_id) === Number(user.id)) return fail('该群暂无打手，请等待下单后再联系');
+      if (!peerId) return fail('未找到可联系的对方');
+      const peer = q1('SELECT * FROM users WHERE id=?', Number(peerId));
+      if (!peer) return fail('对方账号不存在');
+      if (!imHub || typeof imHub.ensureDirectSession !== 'function') return fail('聊天服务不可用');
+      const ds = imHub.ensureDirectSession(user, peer);
+      try { if (imHub.notifySessionList) { imHub.notifySessionList(user.id); imHub.notifySessionList(peer.id); } } catch (e) {}
+      return ok({ session_id: ds ? ds.id : 0, peer: { id: peer.id, nickname: peer.nickname || '', avatar: peer.avatar || '' } }, '已发起私聊');
+    }
+    /* 阿里云隐私号通话记录回调（无需登录） */
+    if (p === '/xilumarket.call/callback') {
+      try {
+        require('fs').appendFileSync(rootDir + '/data/privacy_call.log', new Date().toISOString() + ' CALLBACK ' + JSON.stringify(b).slice(0, 600) + '\n');
+      } catch (e) {}
+      return ok({ code: 'OK' });
+    }
+
+    /* 订单流程：双方点击上号完毕 */
+    if (p === '/xilumarket.order/handover_done' && method === 'POST') {
+      if (!user) return fail('请先登录', 401);
+      const no = String(b.order_no || '');
+      const o = q1('SELECT * FROM orders WHERE order_no=? OR id=?', no, Number(b.order_id) || 0);
+      if (!o) return fail('订单不存在');
+      const isBuyer = Number(o.user_id) === Number(user.id);
+      const isSeller = Number(o.seller_user_id) === Number(user.id);
+      if (!isBuyer && !isSeller) return fail('无权操作该订单', 403);
+      const st = Number(o.state);
+      if (![0, 1, 20].includes(st)) return fail('当前阶段无需确认上号');
+      if (isBuyer) qr('UPDATE orders SET handover_buyer_ready=1, updated_at=? WHERE id=?', new Date().toISOString(), o.id);
+      else qr('UPDATE orders SET handover_seller_ready=1, updated_at=? WHERE id=?', new Date().toISOString(), o.id);
+      const fresh = q1('SELECT handover_seller_ready, handover_buyer_ready FROM orders WHERE id=?', o.id) || {};
+      const both = (Number(fresh.handover_seller_ready) && Number(fresh.handover_buyer_ready)) ? 1 : 0;
+      return ok({ both_ready: both, role: isBuyer ? 'buyer' : 'seller' });
+    }
+
+    /* 订单流程：打手确认出租物品 / 确认收货 */
+    if (p === '/xilumarket.order/flow_state' && method === 'POST') {
+      if (!user) return fail('请先登录', 401);
+      const no = String(b.order_no || '');
+      const o = q1('SELECT * FROM orders WHERE order_no=? OR id=?', no, Number(b.order_id) || 0);
+      if (!o) return fail('订单不存在');
+      const isBuyer = Number(o.user_id) === Number(user.id);
+      const isSeller = Number(o.seller_user_id) === Number(user.id);
+      if (!isBuyer && !isSeller) return fail('无权查看该订单', 403);
+      const st = Number(o.state);
+      const sr = Number(o.handover_seller_ready) || 0, br = Number(o.handover_buyer_ready) || 0;
+      const myReady = isBuyer ? br : sr;
+      return ok({
+        role: isBuyer ? 'buyer' : 'seller', state: st,
+        can_item: isBuyer && (st === 1 || st === 20) && sr === 1 && br === 1,
+        can_receipt: isBuyer && st === 2,
+        can_handover: (isBuyer || isSeller) && (st === 1 || st === 20 || st === 0) && !myReady,
+        my_ready: myReady ? 1 : 0,
+        both_ready: (sr && br) ? 1 : 0
+      });
+    }
+    if (p === '/xilumarket.order/confirm_item' && method === 'POST') {
+      if (!user) return fail('请先登录', 401);
+      const no = String(b.order_no || '');
+      const o = q1('SELECT * FROM orders WHERE order_no=? OR id=?', no, Number(b.order_id) || 0);
+      if (!o) return fail('订单不存在');
+      if (Number(o.user_id) !== Number(user.id)) return fail('仅打手可确认', 403);
+      if (![1, 20].includes(Number(o.state))) return fail('当前状态不可确认');
+      if (!(Number(o.handover_seller_ready) && Number(o.handover_buyer_ready))) return fail('请双方先点击「上号完毕」');
+      qr('UPDATE orders SET state=2, order_status=2, receipt_status=1, updated_at=? WHERE id=?', new Date().toISOString(), o.id);
+      try { store.audit('确认出租物品', o.order_no, '打手已确认出租物品，订单进入进行中'); } catch (e) {}
+      return ok({ state: 2 });
+    }
+    if (p === '/xilumarket.order/confirm_receipt' && method === 'POST') {
+      if (!user) return fail('请先登录', 401);
+      const no = String(b.order_no || '');
+      const o = q1('SELECT * FROM orders WHERE order_no=? OR id=?', no, Number(b.order_id) || 0);
+      if (!o) return fail('订单不存在');
+      if (Number(o.user_id) !== Number(user.id)) return fail('仅打手可确认', 403);
+      if (Number(o.state) !== 2) return fail('当前状态不可确认收货');
+      const r = store.completeOrder(o.id, '打手确认收货');
+      if (!r || !r.ok) return fail((r && r.msg) || '确认失败');
+      return ok({ state: 3 });
+    }
+
+    /* 客服：群成员（独立接口，避免与通用列表路由冲突） */
+    if (p === '/xilumarket.im.csr_members' && method === 'GET') {
+      if (!user || (Number(user.is_admin) !== 1 && String(user.role || '').indexOf('客服') < 0)) return fail('仅客服可操作', 403);
+      const kw = String(query(apiPath).get('keyword') || '').trim();
+      if (!kw) return fail('缺少群聊标识');
+      let srow = /^\d+$/.test(kw) ? q1('SELECT * FROM im_sessions WHERE id=?', Number(kw)) : null;
+      if (!srow) srow = q1('SELECT * FROM im_sessions WHERE title LIKE ? ORDER BY id DESC LIMIT 1', '%' + kw + '%');
+      if (!srow) return fail('未找到该群聊');
+      const rows = store.raw ? store.raw.all("SELECT m.role AS member_role, m.user_id, u.nickname, u.avatar, u.role AS user_role, u.is_admin, u.mobile FROM im_members m JOIN users u ON u.id=m.user_id WHERE m.session_id=? ORDER BY CASE m.role WHEN 'seller' THEN 1 WHEN 'buyer' THEN 2 WHEN 'csr' THEN 3 ELSE 4 END, m.user_id", srow.id) : [];
+      const list = (rows || []).map(function (r) {
+        const role = r.member_role === 'seller' ? '出租方' : r.member_role === 'buyer' ? '打手' : r.member_role === 'csr' ? '管理员' : (Number(r.is_admin) === 1 ? '管理员' : '成员');
+        return { id: Number(r.user_id), nickname: r.nickname || ('用户' + r.user_id), avatar: r.avatar || '', role: role, is_admin: Number(r.is_admin) === 1, mobile: String(r.mobile || '') };
+      });
+      return ok({ session: { id: srow.id, title: srow.title || '' }, total: list.length, list: list });
+    }
+
+    /* 客服群管理：群成员、撤回、解散、拉黑 */
+    if (p === '/xilumarket.im.dissolve' && method === 'POST') {
+      if (!user || (Number(user.is_admin) !== 1 && String(user.role || '').indexOf('客服') < 0)) return fail('仅客服可操作', 403);
+      const sid = Number(b.session_id) || 0;
+      if (!sid) return fail('缺少会话');
+      const r = imHub.dissolveSession(sid);
+      if (!r.ok) return fail(r.msg || '解散失败');
+      return ok({ dissolved: true });
+    }
+    if (p === '/xilumarket.im.recall' && method === 'POST') {
+      if (!user || (Number(user.is_admin) !== 1 && String(user.role || '').indexOf('客服') < 0)) return fail('仅客服可操作', 403);
+      const mid = Number(b.message_id) || 0;
+      if (!mid) return fail('缺少消息');
+      const r = imHub.adminRecallMessage(mid);
+      if (!r.ok) return fail(r.msg || '撤回失败');
+      return ok({ recalled: true });
+    }
+    if (p === '/xilumarket.im.admin_messages' && method === 'GET') {
+      if (!user || (Number(user.is_admin) !== 1 && String(user.role || '').indexOf('客服') < 0)) return fail('仅客服可操作', 403);
+      const sid = Number(query(apiPath).get('session_id')) || 0;
+      if (!sid) return fail('缺少会话');
+      const rows = imHub.adminChatMessages(sid, 0) || [];
+      return ok({ list: rows.slice(-30) });
+    }
+    if (p === '/xilumarket.im.block_user' && method === 'POST') {
+      if (!user || (Number(user.is_admin) !== 1 && String(user.role || '').indexOf('客服') < 0)) return fail('仅客服可操作', 403);
+      const uid = Number(b.user_id) || 0;
+      const target = q1('SELECT * FROM users WHERE id=?', uid);
+      if (!target) return fail('用户不存在');
+      if (Number(target.is_admin) === 1 || uid === 1) return fail('不能拉黑管理员账号');
+      const reason = String(b.reason || '客服拉黑违规用户');
+      try { store.addBlacklistEntry('mobile', target.mobile, { reason }); } catch (e) {}
+      const ip = String(target.register_ip || target.last_ip || '').trim();
+      if (ip) { try { store.addBlacklistEntry('ip', ip, { reason }); } catch (e) {} }
+      const del = store.adminDeleteUser(uid);
+      if (!del || !del.ok) return fail((del && del.msg) || '删除用户失败');
+      return ok({ deleted: true, mobile: target.mobile });
+    }
+
+    /* 解人脸专用群：群内发送说明与二维码 */
+    if (p === '/xilumarket.im.face_unlock' && method === 'POST') {
+      if (!user) return fail('请先登录', 401);
+      const no = String(b.order_no || '').trim();
+      if (!no) return fail('未识别订单号');
+      let gs = q1('SELECT * FROM im_sessions WHERE order_no=? ORDER BY id ASC LIMIT 1', no);
+      if (!gs) gs = q1("SELECT * FROM im_sessions WHERE kind IN ('product','order') AND title LIKE ? ORDER BY id DESC LIMIT 1", '%' + no + '%');
+      if (!gs) return fail('未找到订单群');
+      const mem = q1('SELECT * FROM im_members WHERE session_id=? AND user_id=?', gs.id, user.id);
+      if (!mem) return fail('不在该群', 403);
+      const imgs = store.listMediaImages('face_group_qr') || [];
+      const lastQr = imgs.length ? imgs[imgs.length - 1] : null;
+      const qrUrl = lastQr ? ('/default-images/' + lastQr.id) : '';
+      const text = '解人脸专用群\n申请加群时请填写订单号：' + no + ' 验证进群\n解开人脸后请及时退出群聊';
+      imHub.sendCustomMessage(gs.id, user.id, 'default', text);
+      if (qrUrl) imHub.sendCustomMessage(gs.id, user.id, 'image', qrUrl);
+      return ok({ sent: true, qr: qrUrl });
+    }
+    if (p === '/xilumarket.config.face_qr' && method === 'GET') {
+      const imgs = store.listMediaImages('face_group_qr') || [];
+      const lastQr = imgs.length ? imgs[imgs.length - 1] : null;
+      return ok({ url: lastQr ? ('/default-images/' + lastQr.id) : '', id: lastQr ? lastQr.id : 0 });
+    }
+
+    /* 拨打电话：手机端获取客服/对方号码（虚拟号接入后替换为 X 号码） */
+    if (p === '/xilumarket.im/call_number' && (method === 'POST' || method === 'GET')) {
+      if (!user) return fail('请先登录', 401);
+      const src = method === 'POST' ? b : Object.fromEntries(q.entries());
+      const target = String(src.target || 'peer');
+      if (target === 'csr') {
+        let row = q1("SELECT mobile FROM users WHERE is_admin=1 AND mobile<>'' AND (role LIKE '%客服%' OR nickname LIKE '%客服%') ORDER BY id ASC LIMIT 1");
+        if (!row) row = q1("SELECT mobile FROM users WHERE is_admin=1 AND mobile<>'' ORDER BY id ASC LIMIT 1");
+        const cfg = readCallConfig();
+        const csrPhone = String(cfg.service_phone || (row && row.mobile) || '17585520396');
+        if (!csrPhone) return fail('客服电话未配置');
+        return ok({ phone: csrPhone, virtual: false, target: 'csr' });
+      }
+      const rawNo = String(src.order_no || src.keyword || '').trim();
+      let order = null;
+      if (/^\d+$/.test(rawNo)) order = q1('SELECT * FROM orders WHERE id=?', Number(rawNo));
+      if (!order && rawNo) order = q1('SELECT * FROM orders WHERE order_no=? LIMIT 1', rawNo);
+      if (!order) {
+        const g = q1('SELECT * FROM im_sessions WHERE title LIKE ? ORDER BY id DESC LIMIT 1', '%' + rawNo + '%');
+        if (g && g.order_id) order = q1('SELECT * FROM orders WHERE id=?', Number(g.order_id));
+        if (!order && g && g.product_id) {
+          const p2 = q1('SELECT * FROM products WHERE id=?', Number(g.product_id));
+          if (p2 && Number(p2.user_id) !== Number(user.id)) {
+            const u2 = q1('SELECT mobile FROM users WHERE id=?', Number(p2.user_id));
+            if (u2 && u2.mobile) return ok({ phone: u2.mobile, virtual: false, target: 'seller' });
+          }
+          return fail('暂无可拨打的对方号码');
+        }
+      }
+      if (!order) return fail('未找到订单');
+      const peerId = Number(order.user_id) === Number(user.id) ? Number(order.seller_user_id) : Number(order.user_id);
+      if (!peerId) return fail('暂无可拨打的对方号码');
+      const peer = q1('SELECT mobile FROM users WHERE id=?', Number(peerId));
+      if (!peer || !peer.mobile) return fail('对方未预留手机号');
+      const peerTarget = Number(order.user_id) === Number(user.id) ? 'seller' : 'buyer';
+      const myPhone = String(user.mobile || '');
+      const cfg = readCallConfig();
+      const ali = cfg.aliyun || {};
+      let phone = peer.mobile;
+      let virtual = false;
+      if (ali.enabled && ali.access_key_id && ali.access_key_secret && ali.pool_key && myPhone) {
+        const orderNo = String(order.order_no || order.id);
+        const nowTs = nowSec();
+        const cachedRow = q1('SELECT * FROM privacy_bindings WHERE order_no=? AND a_phone=? AND b_phone=? AND expire_at>?', orderNo, myPhone, peer.mobile, nowTs);
+        if (cachedRow && cachedRow.secret_no) {
+          phone = cachedRow.secret_no;
+          virtual = true;
+        } else {
+          const expireAt = nowTs + Number(ali.expire_seconds || 7200);
+          try {
+            const jr = await aliyunBindAxb(ali, myPhone, peer.mobile, expireAt);
+            if (jr && jr.Code === 'OK' && jr.SecretNo) {
+              phone = jr.SecretNo;
+              virtual = true;
+              try {
+                store.raw.run('INSERT OR REPLACE INTO privacy_bindings(order_no,a_phone,b_phone,secret_no,bind_id,expire_at,created_at) VALUES(?,?,?,?,?,?,?)', orderNo, myPhone, peer.mobile, jr.SecretNo, String(jr.BindId || ''), expireAt, new Date().toISOString());
+              } catch (e) {}
+            } else {
+              try { require('fs').appendFileSync(rootDir + '/data/privacy_call.log', new Date().toISOString() + ' BIND_FAIL ' + JSON.stringify(jr).slice(0, 400) + '\n'); } catch (e2) {}
+            }
+          } catch (e) {
+            try { require('fs').appendFileSync(rootDir + '/data/privacy_call.log', new Date().toISOString() + ' BIND_ERR ' + ((e && e.message) || e) + '\n'); } catch (e2) {}
+          }
+        }
+      }
+      return ok({ phone, virtual, target: peerTarget });
+    }
+    /* 群成员列表（订单群/商品群） */
+    if (p === '/xilumarket.im/members' && method === 'GET') {
+      const q = query(apiPath);
+      const kw = String(q.get('keyword') || q.get('session_id') || '').trim();
+      const db = store.raw || store.db;
+      if (!db || typeof db.get !== 'function') return fail('群聊数据不可用');
+      if (!kw) return fail('缺少群聊标识');
+      let srow = null;
+      if (/^\d+$/.test(kw)) srow = db.get('SELECT * FROM im_sessions WHERE id=?', Number(kw));
+      if (!srow) srow = db.get('SELECT * FROM im_sessions WHERE title LIKE ? ORDER BY id DESC LIMIT 1', '%' + kw + '%');
+      if (!srow) return fail('未找到该群聊');
+      const rows = db.all("SELECT m.role AS member_role, m.user_id, u.nickname, u.avatar, u.role AS user_role, u.is_admin, u.mobile FROM im_members m JOIN users u ON u.id=m.user_id WHERE m.session_id=? ORDER BY CASE m.role WHEN 'seller' THEN 1 WHEN 'buyer' THEN 2 WHEN 'csr' THEN 3 ELSE 4 END, m.user_id", srow.id);
+      const list = (rows || []).map(function (r) {
+        const role = r.member_role === 'seller' ? '出租方' : r.member_role === 'buyer' ? '打手' : r.member_role === 'csr' ? '管理员' : (Number(r.is_admin) === 1 ? '管理员' : '成员');
+        const mob = String(r.mobile || '');
+        return { id: Number(r.user_id), nickname: r.nickname || '用户', avatar: r.avatar || '', role: role, member_role: r.member_role || 'member', mobile: mob.length >= 7 ? mob.slice(0, 3) + '****' + mob.slice(-4) : '' };
+      });
+      return ok({ session: { id: srow.id, title: srow.title || '' }, total: list.length, list: list });
+    }
+
     if (p === '/xilumarket.product/detail' && method === 'GET') {
       const pid = Number(q.get('product_id') || q.get('id') || 0);
       const prod = pid ? store.getProductById(pid) : null;
@@ -590,6 +953,8 @@ function createShopApi(store, rootDir, imHub) {
         return fail('该账号已下架');
       }
       const data = store.toProduct(prod, { viewerId: user ? user.id : 0 });
+      if (!data.images_text || (Array.isArray(data.images_text) && !data.images_text.length)) data.images_text = data.images || "";
+      if (!data.thumb_image_text) data.thumb_image_text = data.thumb_image || "";
       delete data.__seller; delete data.__payload;
       if (user) {
         try {
@@ -656,8 +1021,7 @@ function createShopApi(store, rootDir, imHub) {
     if (p === '/xilumarket.user/account' && method === 'GET') return ok(store.userAccountInfo(user));
     if (p === '/xilumarket.user/my_income' && method === 'GET') {
       const u = store.userById(user.id);
-      const money = yuan(u.balance_cents);
-      return ok({ money, balance: money, commission_money: yuan(u.frozen_cents), total_commission_money: yuan(u.frozen_cents), total_money: money, freeze_money: yuan(u.frozen_cents), enough: true, is_enough: 1 });
+      return ok({...store.userAccountInfo(u),enough:true,is_enough:1});
     }
     if (p === '/xilumarket.user/my_auth' && method === 'GET') return ok(store.myAuthData(user));
     if (p === '/xilumarket.user/display_uid_vip_info' && method === 'GET') return ok({ vip_level: user.vip_level || 0, vip_name: (user.vip_level || 0) > 0 ? 'VIP' + user.vip_level : '普通会员', is_vip: (user.vip_level || 0) > 0 ? 1 : 0, display_uid: String(user.display_uid || (10000 + Number(user.id))), current_uid: String(user.display_uid || (10000 + Number(user.id))), can_draw: 1, can_custom: 1, can_set: 1, min: 6, max: 10, display_uid_vip_tier: 1 });
@@ -690,7 +1054,6 @@ function createShopApi(store, rootDir, imHub) {
       const no = method === 'POST' ? (b.idcard_no || b.idcardNo) : (q.get('idcard_no') || '');
       const ck = checkIdNumber(no);
       if (!ck.ok) return fail(ck.msg);
-      if (store.idcardUsedByOther(ck.idNo, user.id)) return fail('该证件号已被其他账号实名认证');
       return ok(null, '该证件号可用');
     }
     if (p === '/xilumarket.user/getEidToken' && (method === 'GET' || method === 'POST')) {
@@ -741,13 +1104,56 @@ function createShopApi(store, rootDir, imHub) {
       const page = Number(q.get('page') || 1), ps = Number(q.get('pagesize') || q.get('pageSize') || 20), type = q.get('type') || '';
       return ok(store.walletLogs(user.id, page, ps, type));
     }
-    if (p === '/xilumarket.user/freeze_commission_list' && method === 'GET') return emptyPage(20);
-    if (p === '/xilumarket.user/myteam' && method === 'GET') return emptyPage(10);
-    if (p === '/xilumarket.user/commission_money_list' && method === 'GET') return emptyPage(10);
+    if (p === '/xilumarket.user/freeze_commission_list' && method === 'GET') return ok(store.frozenOrders(user.id,q.get('page'),q.get('pagesize')||q.get('pageSize')));
+    if (p === '/xilumarket.user/myteam' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const total = Number((q1('SELECT COUNT(*) AS c FROM users WHERE inviter_id=?', user.id) || {}).c) || 0;
+      const rows = qa('SELECT * FROM users WHERE inviter_id=? ORDER BY id DESC LIMIT ? OFFSET ?', user.id, per, offset).map((r) => ({
+        id: r.id,
+        user: { id: r.id, nickname: r.nickname || ('用户' + String(r.mobile || '').slice(-4)), avatar: r.avatar || '', is_self_operated: r.is_admin ? 1 : 0 },
+        bindtime_text: String(r.created_at || '').slice(0, 10) || '--'
+      }));
+      return pageData(rows, total, page, per);
+    }
+    if (p === '/xilumarket.user/commission_money_list' && method === 'GET') {
+      const { page, per, offset } = pageArgs(q, 10);
+      const category = String(q.get('category') || 'all');
+      const rows = [];
+      if (category !== 'withdraw') {
+        for (const r of qa(`SELECT s.*, o.order_no, o.product_name, u.nickname AS buyer_nickname
+            FROM shareholder_income s
+            LEFT JOIN orders o ON o.id = s.order_id
+            LEFT JOIN users u ON u.id = s.source_user_id
+            WHERE s.inviter_id=? ORDER BY s.order_id DESC LIMIT 300`, user.id)) {
+          rows.push({
+            id: 'sh' + r.order_id, type: 1, money: yuan(r.amount_cents),
+            status: r.status === 'held' ? '0' : (r.status === 'void' ? '-1' : '1'),
+            status_text: r.status === 'held' ? '冻结中' : (r.status === 'void' ? '已取消' : '已入账'),
+            createtime_text: r.created || '',
+            memo: '订单分红 ' + (r.order_no || ''),
+            extra_text: { order_no: r.order_no || '', source_nickname: r.buyer_nickname || '', product_name: r.product_name || '', frozen: r.status === 'held' ? 1 : 0, status: r.status === 'held' ? 0 : (r.status === 'void' ? 3 : 2) }
+          });
+        }
+      }
+      for (const w of qa(`SELECT * FROM wallet_logs WHERE user_id=? AND kind IN ('withdraw','commission_transfer') ORDER BY id DESC LIMIT 300`, user.id)) {
+        rows.push({
+          id: 'w' + w.id, type: w.kind === 'withdraw' ? 4 : 10, money: yuan(w.amount_cents),
+          status: '1', createtime_text: w.created_at || '', memo: w.remark || '',
+          extra_text: { status: w.kind === 'withdraw' ? 2 : 1 }
+        });
+      }
+      rows.sort((a, b) => String(b.createtime_text).localeCompare(String(a.createtime_text)));
+      const list = category === 'withdraw' ? rows.filter((r) => Number(r.type) === 4) : rows;
+      return pageData(list.slice(offset, offset + per), list.length, page, per);
+    }
     if (p === '/xilumarket.user/lottery_log_list' && method === 'GET') {
       const { page, per, offset } = pageArgs(q, 10);
       const total = Number((q1('SELECT COUNT(*) AS c FROM lottery_wins WHERE user_id=?', user.id) || {}).c) || 0;
-      const rows = qa('SELECT * FROM lottery_wins WHERE user_id=? ORDER BY id DESC LIMIT ? OFFSET ?', user.id, per, offset).map((r) => ({ id: r.id, prize: r.prize || '', prize_name: r.prize || '', name: r.prize || '', time: r.time || '', created_at: r.time || '', status: 0, status_text: '待领取', receiver: { filled: false } }));
+      const rows=qa('SELECT * FROM lottery_wins WHERE user_id=? ORDER BY id DESC LIMIT ? OFFSET ?',user.id,per,offset).map(r=>{
+        const item={id:r.id,prize:r.prize,prize_name:r.prize,name:r.prize,time:r.time,created_at:r.time,status:0,status_text:'待领取',receiver:{filled:false}};
+        const c=q1('SELECT * FROM lottery_withdraw_coupons WHERE user_id=? AND win_id=?',user.id,r.id);
+        return c?{...item,prize_type:'coupon',coupon:couponInfo(c),status:1,handle_status:1,handle_status_text:'已发放',status_text:'已发放'}:item;
+      });
       return pageData(rows, total, page, per);
     }
     if (p === '/xilumarket.user/refresh_log_list' && method === 'GET') return emptyPage(10);
@@ -756,27 +1162,45 @@ function createShopApi(store, rootDir, imHub) {
       const moneyRaw = String(b.money == null ? '' : b.money).trim();
       const cents = Math.round(Number(moneyRaw) * 100);
       if (!moneyRaw || !Number.isFinite(cents) || cents <= 0) return fail('请输入正确的提现金额');
+      return store.raw.tx(()=>{
       const fresh = userRow(user.id);
       const source = isCommission ? Number(fresh.frozen_cents) : Number(fresh.balance_cents);
       if (cents > source) return fail(isCommission ? '可提现佣金不足' : '账户余额不足');
       const now = nowStr();
       const account = String(b.account || b.bank_account || b.alipay_account || b.wechat_account || '').trim();
+      const couponId=Number(b.user_coupon_id||0),fee=feeFor(cents),discount=Math.min(fee,2000);
+      const requested=b.user_coupon_id!=null && String(b.user_coupon_id)!=='0' && b.user_coupon_id!=='';
+      if(requested && (isCommission || !discount || !Number.isSafeInteger(couponId) ||
+        !q1('SELECT id FROM lottery_withdraw_coupons WHERE id=? AND user_id=? AND withdrawal_id IS NULL AND expires>?',couponId,user.id,nowSec())))
+        return fail('提现减免券已失效或不适用于本次提现');
       if (isCommission) qr('UPDATE users SET frozen_cents=frozen_cents-? WHERE id=?', cents, user.id);
       else qr('UPDATE users SET balance_cents=balance_cents-? WHERE id=?', cents, user.id);
-      qr('INSERT INTO withdrawals(user_id,amount_cents,type,account,remark,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)', user.id, cents, isCommission ? 'commission' : 'balance', account, String(b.remark || ''), 'pending', now, now);
+      const detail=requested?'提现减免券 #'+couponId+' 抵扣 ¥'+yuan(discount)+'，剩余手续费 ¥'+yuan(fee-discount)+'，预计到账 ¥'+yuan(cents-fee+discount):'';
+      const receipt=qr('INSERT INTO withdrawals(user_id,amount_cents,type,account,remark,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
+        user.id,cents,isCommission?'commission':'balance',account,[detail,String(b.remark||'')].filter(Boolean).join(' | '),'pending',now,now);
+      if(requested && !qr('UPDATE lottery_withdraw_coupons SET withdrawal_id=?,discount_cents=?,used_at=? WHERE id=? AND user_id=? AND withdrawal_id IS NULL',
+        Number(receipt.lastInsertRowid),discount,now,couponId,user.id).changes)throw Error('优惠券使用失败');
       const after = userRow(user.id);
       try { qr('INSERT INTO wallet_logs(user_id,kind,type,amount_cents,balance_after_cents,order_id,order_no,remark,created_at) VALUES(?,?,?,?,?,?,?,?,?)', user.id, 'withdraw', 0, -cents, Number(after.balance_cents) || 0, 0, '', '提现申请（' + (isCommission ? '佣金' : '余额') + '）', now); } catch (e) {}
       store.audit('提现申请', (fresh.nickname || fresh.mobile) + '（ID ' + user.id + '）', '¥' + (cents / 100).toFixed(2) + ' ' + (isCommission ? '佣金' : '余额'));
       store.message(user.id, '提现申请已提交', '您的提现申请 ¥' + (cents / 100).toFixed(2) + ' 已提交，客服将在 24 小时内审核处理。');
       return ok({ money: yuan(after.balance_cents), balance: yuan(after.balance_cents), commission_money: yuan(after.frozen_cents) }, '提现申请已提交，客服将在 24 小时内处理');
+      });
     }
-    if (p === '/xilumarket.coupon/my' || p === '/xilumarket.coupon/available' || p === '/xilumarket.coupon/available_assured_listing') {
-      if (method === 'GET') return emptyPage(10);
+    if (p === '/xilumarket.coupon/my' && method === 'GET') {
+      if(Number(q.get('type')) && Number(q.get('type'))!==3)return emptyPage(10);
+      const {page,per,offset}=pageArgs(q,10);
+      const status=Number(q.get('status')||0);
+      const rows=qa('SELECT * FROM lottery_withdraw_coupons WHERE user_id=? ORDER BY id DESC',user.id).map(r=>couponInfo(r)).filter(c=>c.status===status);
+      const data=rows.slice(offset,offset+per);
+      return ok({...rawPage(data,rows.length,page,per),list:data});
     }
+    if ((p === '/xilumarket.coupon/available'||p === '/xilumarket.coupon/available_assured_listing') && method==='GET')return emptyPage(10);
     if (p === '/xilumarket.coupon/available_withdraw' && method === 'GET') {
-      const money = Number(q.get('money') || 0) || 0;
-      const rate = 1.5;
-      return ok({ apply_rate: String(rate), rate_money: (Math.max(0, money - money * rate / 100)).toFixed(2), list: [], total: 0, data: [] });
+      const cents=Math.round(Number(q.get('money'))*100);
+      const fee=Number.isSafeInteger(cents)&&cents>0?feeFor(cents):0;
+      const list=fee?qa('SELECT * FROM lottery_withdraw_coupons WHERE user_id=? AND withdrawal_id IS NULL AND expires>? ORDER BY expires',user.id,nowSec()).map(c=>couponInfo(c,fee)):[];
+      return ok({apply_rate:'5',rate_money:yuan(fee),list,total:list.length,data:list});
     }
 
     /* ----- 签到 / 抽奖 ----- */
@@ -797,17 +1221,23 @@ function createShopApi(store, rootDir, imHub) {
     if (p === '/xilumarket.engagement/lottery_draw' && method === 'POST') {
       const prizes = [
         { name: '谢谢参与', prize_type: 'none', weight: 40 },
-        { name: '1 元租号立减券', prize_type: 'coupon', weight: 25 },
+        { ...withdrawPrize,id:3,name:'提现减免券一张',prize_type:'coupon',weight:35 },
         { name: '5 积分', prize_type: 'virtual', weight: 20 },
-        { name: '10 元租号立减券', prize_type: 'coupon', weight: 10 },
         { name: '限定游戏周边', prize_type: 'physical', weight: 5 }
       ];
       const total = prizes.reduce((s, x) => s + x.weight, 0);
       let r = Math.random() * total, picked = prizes[0];
       for (const x of prizes) { r -= x.weight; if (r <= 0) { picked = x; break; } }
-      const res = store.lotteryDraw(user, picked);
-      if (!res.ok) return fail(res.msg);
-      return ok({ prize: picked, lottery_chances: res.chances }, '抽奖成功：' + picked.name);
+      return store.raw.tx(()=>{
+        const res=store.lotteryDraw(user,picked);
+        if(!res.ok)return fail(res.msg);
+        if(picked.prize_type==='coupon'){
+          const win=q1('SELECT id FROM lottery_wins WHERE user_id=? ORDER BY id DESC LIMIT 1',user.id);
+          const coupon=qr('INSERT INTO lottery_withdraw_coupons(user_id,win_id,expires) VALUES(?,?,?)',user.id,win.id,Number(nowSec())+7*86400);
+          picked.user_coupon_id=Number(coupon.lastInsertRowid);
+        }
+        return ok({prize:picked,lottery_chances:res.chances},'抽奖成功：'+picked.name);
+      });
     }
 
     /* ----- 发布 / 商品管理 ----- */
@@ -816,7 +1246,7 @@ function createShopApi(store, rootDir, imHub) {
       if (!r.ok) return fail(r.msg);
       // 发布订单时直接创建订单群聊
       try { if (imHub) imHub.ensureProductGroupById(r.id); } catch (e) {}
-      return ok({ id: r.id, product_id: r.id, order_no: r.publish_no || '', publish_no: r.publish_no || '', listing_fee_paid: 0, listing_fee: 0, listing_fee_id: 0 }, '发布成功，等待审核');
+      return ok({ id: r.id, product_id: r.id, order_no: r.publish_no || '', publish_no: r.publish_no || '', listing_fee_paid: 0, listing_fee: 0, listing_fee_id: 0, qr: user && user.is_admin ? (r.qr || null) : null }, '发布成功，已上架');
     }
     if (p === '/xilumarket.product/autoprice' && (method === 'POST' || method === 'GET')) {
       const src = method === 'POST' ? b : Object.fromEntries(q.entries());
@@ -932,16 +1362,16 @@ function createShopApi(store, rootDir, imHub) {
       const o = store.raw.get('SELECT * FROM orders WHERE id=?', Number(b.order_id || b.id || 0));
       if (!o) return fail('订单不存在');
       if (Number(o.seller_user_id) !== Number(user.id) && !user.is_admin) return fail('无权操作该订单');
-      const r = store.completeOrder(o.id, '号主结算完成');
+      const r = store.requestCompletion(o.id);
       if (!r.ok) return fail(r.msg);
       try { if (imHub) imHub.syncHandoverTitleByOrder(o.id); } catch (e) {}
-      return ok(null, '结算成功');
+      return ok(null, '已提交，等待后台完结');
     }
     if (p === '/xilumarket.order/request_package_settlement' && method === 'POST') {
       const o = store.raw.get('SELECT * FROM orders WHERE id=?', Number(b.order_id || b.id || 0));
       if (!o) return fail('订单不存在');
       if (Number(o.user_id) !== Number(user.id)) return fail('无权操作该订单');
-      const r = store.completeOrder(o.id, '买家申请完成订单');
+      const r = store.requestCompletion(o.id);
       if (!r.ok) return fail(r.msg);
       try { if (imHub) imHub.syncHandoverTitleByOrder(o.id); } catch (e) {}
       return ok(null, '已提交');
@@ -1600,8 +2030,9 @@ function createShopApi(store, rootDir, imHub) {
     }
     if (p === '/xilumarket.bank_code/lists' && method === 'GET') {
       const kw = String(q.get('keyword') || q.get('q') || '').trim().toLowerCase();
-      const list = kw ? BANKS.filter((x) => x.name.toLowerCase().includes(kw) || x.code.toLowerCase().includes(kw)) : BANKS;
-      return ok(list);
+      const list = (kw ? BANKS.filter((x) => x.name.toLowerCase().includes(kw) || x.code.toLowerCase().includes(kw)) : BANKS)
+        .map((x) => ({ id: x.id, name: x.name, code: x.code, bank_name: x.name, bank_code: x.code, bin: x.bin || [] }));
+      return ok({ list, total: list.length });
     }
     if (p === '/xilumarket.common/area_tree' && method === 'GET') {
       const cached = readCachedGet('/xilumarket.common/area_tree');
@@ -1727,18 +2158,8 @@ function createShopApi(store, rootDir, imHub) {
       let o = row ? q1('SELECT * FROM orders WHERE id=?', row.order_id) : q1('SELECT * FROM orders WHERE id=?', Number(b.order_id || 0));
       if (!o) return fail('售后信息错误');
       if (Number(o.seller_user_id) !== Number(user.id) && !user.is_admin) return fail('无权操作该订单');
-      if (Number(o.state) !== 5 && Number(o.refund_status) === 2) return fail('该订单已退款');
-      const now = nowStr();
-      const refundCents = Number(o.pay_cents || 0);
-      if (Number(o.pay_status) > 0 && refundCents > 0) {
-        const already = q1("SELECT COUNT(*) AS c FROM wallet_logs WHERE order_id=? AND kind='refund'", o.id);
-        if (!already || !Number(already.c)) store.adjustBalance(o.user_id, refundCents, 'refund', 1, '订单退款 · ' + o.order_no, o.id, o.order_no);
-      }
-      qr('UPDATE orders SET state=6, order_status=6, refund_status=2, updated_at=? WHERE id=?', now, o.id);
-      if (row) qr("UPDATE aftersales SET status='refunded', updated_at=? WHERE id=?", now, row.id);
-      else qr("INSERT INTO aftersales(order_id,user_id,type,amount_cents,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", o.id, o.user_id, 'refund', refundCents, 'refunded', now, now);
-      store.audit('订单退款', o.order_no, '退款 ¥' + yuan(refundCents));
-      store.message(o.user_id, '订单已退款', '订单 ' + o.order_no + ' 已完成退款 ¥' + yuan(refundCents) + '，请注意查收。');
+      const result=store.refundOrder(o.id,'售后退款',row?.id||0);
+      if(!result.ok)return fail(result.msg);
       return ok(null, '操作成功');
     }
     if (p === '/xilumarket.aftersale/refuse_consumption' && method === 'POST') {

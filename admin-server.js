@@ -415,9 +415,26 @@ function createAdminServer(rootDir, store, imHub) {
       req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch (e) { resolve({}); } });
     });
   }
+  function normalizeToken(v) {
+    let raw = String(v || '').trim().replace(/^Bearer\s+/i, '');
+    if (!raw) return '';
+    if (raw.charAt(0) === '"' || raw.charAt(0) === '{') {
+      try {
+        const o = JSON.parse(raw);
+        if (typeof o === 'string') raw = o.trim();
+        else if (o && typeof o === 'object') raw = String(o.token || o.access_token || o.siteAuthToken || '').trim();
+      } catch (e) {}
+    }
+    return raw.replace(/^"+|"+$/g, '').trim();
+  }
   function authed(req) {
-    const raw = String(req.headers['x-admin-token'] || req.headers['authorization'] || '').trim();
-    return raw.replace(/^Bearer\s+/i, '') === ADMIN_TOKEN;
+    const raw = normalizeToken(req.headers['x-admin-token'] || req.headers['authorization'] || '');
+    if (raw === ADMIN_TOKEN) return true;
+    if (!raw || !store || typeof store.userByToken !== 'function') return false;
+    try {
+      const u = store.userByToken(raw);
+      return !!(u && Number(u.is_admin) === 1 && String(u.status || '正常') !== '禁用');
+    } catch (e) { return false; }
   }
   function userWithStats(u) {
     const d = load();
@@ -580,11 +597,20 @@ function createAdminServer(rootDir, store, imHub) {
       ok(res, store.adminListProducts({ q: qp.get('q'), status: qp.get('status'), page: qp.get('page'), pageSize: qp.get('pageSize') }));
       return true;
     }
-    m = p.match(/^\/accounts\/(\d+)\/review$/);
+    m = p.match(/^\/accounts\/(\d+)\/status$/);
     if (m && method === 'POST') {
       const b = await readBody(req);
-      const r = store.adminReviewProduct(Number(m[1]), String(b.action || ''), String(b.remark || ''));
+      const action = String(b.action || '');
+      if (action !== 'online' && action !== 'offline') { fail(res, '不支持的操作'); return true; }
+      const r = store.adminReviewProduct(Number(m[1]), action, '');
       if (!r.ok) fail(res, r.msg); else ok(res, { id: Number(m[1]) });
+      return true;
+    }
+    m = p.match(/^\/accounts\/(\d+)\/link-mobile$/);
+    if (m && method === 'POST') {
+      const b = await readBody(req);
+      const r = store.adminLinkProductMobile(Number(m[1]), b.mobile);
+      if (!r.ok) fail(res, r.msg); else ok(res, r);
       return true;
     }
     m = p.match(/^\/accounts\/(\d+)$/);
@@ -600,11 +626,6 @@ function createAdminServer(rootDir, store, imHub) {
         if (!r.ok) fail(res, r.msg); else ok(res, { id });
         return true;
       }
-    }
-    if (p === '/redeem-codes' && method === 'GET') {
-      const pg = store.adminListProducts({ q: qp.get('q'), status: '待审核', page: qp.get('page'), pageSize: qp.get('pageSize') });
-      ok(res, pg);
-      return true;
     }
     if (p === '/audit' && method === 'GET') {
       ok(res, { list: store.auditList(Number(qp.get('limit')) || 50) });
@@ -1014,9 +1035,33 @@ function createAdminServer(rootDir, store, imHub) {
 
     // 图片上传（Base64 -> 本地文件）
     // 默认图片管理（账号发布未上传图片时使用，图片数据保存在数据库 media_images 表）
+    if (p === '/face-group-qr' && method === 'GET') {
+      const list = store.listMediaImages('face_group_qr');
+      const lastQr = list.length ? list[list.length - 1] : null;
+      ok(res, { id: lastQr ? lastQr.id : 0, url: lastQr ? '/default-images/' + lastQr.id : '' });
+      return true;
+    }
+    if (p === '/face-group-qr' && method === 'POST') {
+      const b = await readBody(req);
+      const dataUrl = String(b.dataUrl || '');
+      const mm = dataUrl.match(/^data:image\/(png|jpe?g|webp|gif);base64,([\s\S]+)$/i);
+      if (!mm) { fail(res, '仅支持 PNG / JPG / WebP / GIF 图片'); return true; }
+      const ext = mm[1].toLowerCase() === 'jpeg' ? 'jpg' : mm[1].toLowerCase();
+      const mime = 'image/' + (mm[1].toLowerCase() === 'jpg' ? 'jpeg' : mm[1].toLowerCase());
+      const b64 = mm[2].replace(/\s+/g, '');
+      const buf = Buffer.from(b64, 'base64');
+      if (!buf.length) { fail(res, '图片内容为空'); return true; }
+      if (buf.length > 8 * 1024 * 1024) { fail(res, '图片不能超过 8MB'); return true; }
+      const id = store.addMediaImage({ kind: 'face_group_qr', filename: 'face-group-qr.' + ext, mime, data: b64, setDefault: false });
+      if (!id) { fail(res, '保存二维码失败'); return true; }
+      store.audit('上传解人脸群二维码', 'ID ' + id, '群内点击解人脸时自动发送');
+      ok(res, { id, url: '/default-images/' + id });
+      return true;
+    }
     if (p === '/default-images' && method === 'GET') {
-      const list = store.listMediaImages('account').map((x) => Object.assign({}, x, { url: '/default-images/' + x.id }));
-      const def = store.getDefaultMediaImage('account');
+      const kind = url.searchParams.get('kind') === 'avatar' ? 'avatar' : 'account';
+      const list = store.listMediaImages(kind).map((x) => Object.assign({}, x, { url: '/default-images/' + x.id }));
+      const def = store.getDefaultMediaImage(kind);
       ok(res, { list, default_id: def ? def.id : 0 });
       return true;
     }
@@ -1031,8 +1076,10 @@ function createAdminServer(rootDir, store, imHub) {
       const buf = Buffer.from(b64, 'base64');
       if (!buf.length) { fail(res, '图片内容为空'); return true; }
       if (buf.length > 8 * 1024 * 1024) { fail(res, '图片不能超过 8MB'); return true; }
-      const filename = String(b.filename || ('default-account.' + ext)).trim().slice(0, 120) || ('default-account.' + ext);
-      const id = store.addMediaImage({ kind: 'account', filename, mime, data: b64, setDefault: b.setDefault !== false });
+      const kind = String(b.kind || '') === 'avatar' ? 'avatar' : 'account';
+      const baseName = kind === 'avatar' ? 'avatar.' : 'default-account.';
+      const filename = String(b.filename || (baseName + ext)).trim().slice(0, 120) || (baseName + ext);
+      const id = store.addMediaImage({ kind, filename, mime, data: b64, setDefault: b.setDefault !== false });
       if (!id) { fail(res, '保存默认图片失败'); return true; }
       store.audit('上传默认图片', filename + '（ID ' + id + '）', '保存到数据库 media_images');
       ok(res, { id, url: '/default-images/' + id, filename, mime, size: buf.length });

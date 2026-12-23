@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 590">
+<defs>
+ <linearGradient id="bg" x2="1" y2=".5"><stop stop-color="#07132c"/><stop offset=".6" stop-color="#0c2253"/><stop offset="1" stop-color="#168cb0"/></linearGradient>
+ <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff9c5"/><stop offset=".5" stop-color="#ffad67"/><stop offset="1" stop-color="#ff5465"/></linearGradient>
+ <linearGradient id="paint" x2=".2" y2="1"><stop stop-color="#fff"/><stop offset=".32" stop-color="#67ffe3"/><stop offset=".7" stop-color="#00bba6"/><stop offset="1" stop-color="#00507b"/></linearGradient>
+ <pattern id="win" width="16" height="23" patternUnits="userSpaceOnUse"><path d="M2 3h9" stroke="#5bdafa" stroke-width="4"/></pattern>
+ <g id="wheel"><ellipse rx="39" ry="62" fill="#050d20" stroke="#446687" stroke-width="4"/><ellipse rx="26" ry="48" fill="#172644" stroke="#aeefef" stroke-width="3"/><ellipse rx="16" ry="32" fill="none" stroke="#7288af" stroke-width="15" stroke-dasharray="5 9"/></g>
+</defs>
+<path fill="url(#bg)" d="M0 0h1000v590H0z"/>
+<circle cx="813" cy="217" r="178" fill="url(#sun)"/>
+<path stroke="#187798" stroke-width="6" d="M624 172h400M624 193h400M624 218h400M624 249h400"/>
+<path id="city" fill="#102046" d="M456 342v-93h50v-40h34v-90h33v96h27v-47h28v89h38V143h17l10-76 10 76h14v96h56v-27h56v-54h56v66h30V93h45v82h40v202z"/>
+<use href="#city" fill="url(#win)"/>
+<path fill="#080f2b" d="M0 388l1000-93v295H0z"/>
+<path stroke="#2986ae" stroke-width="3" d="M0 424l1000-112M0 466l1000-144M0 583l1000-243M308 590l692-235M664 590l336-213"/>
+<path fill="#3affa8" d="M283 590l717-219v16L384 590zM0 554l750-145L0 566z"/>
+<g transform="rotate(-7 756 380)">
+ <path fill="#071329" d="M511 426l25 59 97 17 234-20 133-42v-57z"/>
+ <use href="#wheel" x="824" y="433"/><use href="#wheel" x="991" y="385"/>
+ <path fill="url(#paint)" d="M497 439l14-73q9-26 121-55l94-63q62-31 161-8l77 52 47 9v38q-57-43-63 83l-78 36q9-103-41-110-53-6-56 129l-237-12z"/>
+ <path fill="#101e3f" d="M655 307l82-52q43-21 126-15l-69 60zM817 298l61-55 64 46z"/>
+ <path fill="#4d8caa" d="M662 305l79-49 64-11-68 43zM856 291l23-43 22 18z"/>
+ <path fill="#063457" d="M512 389l62 9 182-17-13 69-172 2-62-15zM878 345l95-37-66 78-30 42z"/>
+ <path fill="#efffff" d="M512 361l44 20 5 13-49-15zM623 384l125-28-22 27-112 15z"/>
+ <path fill="#081729" d="M598 409l78-4-9 33-77-2zM959 295l8-35-26-4v-11l75 6v12l-38-2-5 36z"/>
+ <path fill="none" stroke="#91ffeb" stroke-width="6" d="M496 451l87 17 179-6M881 440l62-31"/>
+</g>
+<g font-family="Microsoft YaHei,PingFang SC,sans-serif" font-weight="900" fill="white">
+ <path fill="#51ffde" d="M66 66h14L66 94H52zm22 0h14L88 94H74z"/>
+ <text x="113" y="94" font-size="34">东来网络</text>
+ <g transform="skewX(-9)"><text x="78" y="228" font-size="101">东来开放</text><text x="95" y="339" font-size="106" fill="#5affdf">撞车业务</text></g>
+ <text x="55" y="405" font-size="28" font-weight="500">海量AW · 价格实惠 · 专业服务</text>
+ <rect x="55" y="452" width="238" height="72" rx="36" fill="#5affdf"/>
+ <text x="87" y="500" font-size="33" fill="#071630">立即咨询 →</text>
+</g></svg>
