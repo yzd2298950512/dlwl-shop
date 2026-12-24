@@ -1,0 +1,2255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>东来网络 · 管理后台</title>
+<style>
+  :root{
+    --navy:#0b1a33; --navy2:#12305c; --gold:#d9a520; --gold2:#f0c75e;
+    --bg:#f3f6fb; --card:#ffffff; --line:#e6ecf5; --text:#172033; --muted:#7a879e;
+    --blue:#2f7df6; --green:#18a86b; --orange:#e8912d; --red:#e05252; --purple:#7b5cf0;
+    --shadow:0 10px 30px rgba(18,42,84,.07);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%}
+  body{font-family:"Microsoft YaHei","PingFang SC",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);font-size:14px;-webkit-font-smoothing:antialiased}
+  button,input,select,textarea{font-family:inherit;font-size:14px}
+  .hidden{display:none!important}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:#cfd9e8;border-radius:8px}
+
+  /* 登录 */
+  .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(1000px 600px at 15% 10%,#1b4b8a 0%,transparent 55%),radial-gradient(900px 600px at 90% 90%,#8a6412 0%,transparent 50%),linear-gradient(135deg,#071428 0%,#0d2748 60%,#091a31 100%)}
+  .login-card{width:100%;max-width:430px;background:rgba(255,255,255,.97);border-radius:22px;padding:38px 36px 32px;box-shadow:0 30px 80px rgba(0,0,0,.35);position:relative;overflow:hidden}
+  .login-card:before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:linear-gradient(90deg,var(--gold),#f5dc94,var(--gold))}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:26px}
+  .brand-logo{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,var(--navy),#1d5aa6);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;letter-spacing:.5px;box-shadow:0 8px 18px rgba(16,52,104,.25)}
+  .brand-name{font-size:19px;font-weight:800;letter-spacing:.5px}
+  .brand-sub{font-size:12px;color:var(--muted);margin-top:2px;letter-spacing:1px}
+  .login-title{font-size:24px;font-weight:800;margin:0 0 6px}
+  .login-desc{color:var(--muted);margin:0 0 24px;font-size:13px}
+  .field{margin-bottom:16px}
+  .field label{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:#33415c}
+  .input,.select,.textarea{width:100%;border:1px solid #dbe4f0;background:#fff;border-radius:10px;padding:10px 12px;outline:none;transition:.18s;color:var(--text)}
+  .input:focus,.select:focus,.textarea:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.13)}
+  .textarea{min-height:78px;resize:vertical;line-height:1.6}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;border-radius:10px;padding:9px 16px;font-weight:600;cursor:pointer;transition:.18s;white-space:nowrap;background:#fff;color:var(--text)}
+  .btn:hover{transform:translateY(-1px)}
+  .btn:active{transform:translateY(0)}
+  .btn-primary{background:linear-gradient(135deg,#12305c,#1e5aa8);color:#fff;box-shadow:0 8px 18px rgba(20,64,124,.22)}
+  .btn-gold{background:linear-gradient(135deg,#c9951b,#e9bf55);color:#241a03;box-shadow:0 8px 18px rgba(201,149,27,.25)}
+  .btn-ghost{background:#fff;border-color:#dbe4f0;color:#33415c}
+  .btn-ghost:hover{border-color:#9db6d8;color:#12305c}
+  .btn-danger{background:#fff;border-color:#f1c4c4;color:#c93d3d}
+  .btn-danger:hover{background:#fff5f5}
+  .btn-sm{padding:6px 10px;font-size:12.5px;border-radius:8px}
+  .btn-block{width:100%;padding:12px;font-size:15px}
+  .login-tip{margin-top:18px;background:#f6f9ff;border:1px dashed #bcd2f2;border-radius:12px;padding:12px 14px;color:#49618a;font-size:12.5px;line-height:1.8}
+  .login-tip b{color:#1c4f99}
+  .login-err{color:#d14343;font-size:12.5px;min-height:18px;margin-top:8px}
+
+  /* 主框架 */
+  .layout{display:flex;min-height:100vh}
+  .sidebar{width:238px;flex:0 0 238px;background:linear-gradient(180deg,#08162c 0%,#0c2344 55%,#0a1c38 100%);color:#dbe7fa;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:20}
+  .side-brand{display:flex;align-items:center;gap:11px;padding:22px 20px 18px;border-bottom:1px solid rgba(255,255,255,.08)}
+  .side-brand .brand-logo{width:40px;height:40px;font-size:13px;background:linear-gradient(135deg,#1b5fae,#0f2f5f);border:1px solid rgba(240,199,94,.45)}
+  .side-brand .brand-name{font-size:16px;color:#fff}
+  .side-brand .brand-sub{color:#8ba6cc;font-size:11px}
+  .side-brand .brand-logo{flex:none}
+  .side-brand .brand-text{min-width:0;flex:1}
+  .side-brand .brand-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .side-brand .brand-sub{white-space:nowrap;letter-spacing:0}
+  .front-link{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:3px;padding:6px;border:1px solid #527099;border-radius:7px;color:#e6f1ff;background:#18375f;text-decoration:none;font-size:12px;line-height:16px;white-space:nowrap}
+  .front-link:hover,.front-link:focus-visible{background:#265389;color:#fff;border-color:#92bdff}
+  @media(min-width:861px){.side-brand{padding-right:12px;gap:9px}.front-link{align-self:flex-start;margin-top:-5px;padding-block:4px}}
+  @media(max-width:860px){.sidebar .side-brand{flex-direction:column;gap:8px}.front-link{padding:6px 4px}.front-link svg{display:none}}
+  .side-nav{padding:16px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+  .nav-item{display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:11px;color:#a9bddb;cursor:pointer;font-weight:600;border:1px solid transparent;transition:.18s;user-select:none}
+  .nav-item svg{width:18px;height:18px;flex:0 0 18px}
+  .nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+  .nav-item.active{background:linear-gradient(135deg,rgba(47,125,246,.28),rgba(217,165,32,.18));border-color:rgba(240,199,94,.32);color:#fff;box-shadow:inset 3px 0 0 var(--gold2)}
+  .side-foot{padding:16px 20px;border-top:1px solid rgba(255,255,255,.08);font-size:11.5px;color:#7e99bf;line-height:1.7}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#39d98a;margin-right:6px;box-shadow:0 0 0 3px rgba(57,217,138,.15)}
+
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 28px 14px;background:linear-gradient(180deg,rgba(255,255,255,.85),rgba(255,255,255,0))}
+  .page-title{font-size:22px;font-weight:800;margin:0}
+  .page-sub{font-size:12.5px;color:var(--muted);margin:5px 0 0}
+  .userbox{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:7px 12px 7px 8px;box-shadow:var(--shadow)}
+  .avatar{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#12305c,#2f7df6);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px}
+  .avatar.gold{background:linear-gradient(135deg,#b78616,#efc65b);color:#2a1e02}
+  .user-meta{line-height:1.25}
+  .user-meta b{display:block;font-size:13.5px}
+  .user-meta span{font-size:11.5px;color:var(--muted)}
+  .content{padding:8px 28px 36px;flex:1}
+
+  /* 卡片/统计 */
+  .stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:18px}
+  .stat-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+  .stat-card:after{content:"";position:absolute;right:-28px;top:-28px;width:92px;height:92px;border-radius:50%;background:radial-gradient(circle,rgba(47,125,246,.10),transparent 70%)}
+  .stat-head{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12.5px;font-weight:600}
+  .stat-ico{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center}
+  .stat-ico svg{width:19px;height:19px}
+  .ico-blue{background:#eaf2ff;color:#2f7df6}.ico-gold{background:#fff5dc;color:#c28d12}.ico-green{background:#e8f8f0;color:#149a61}.ico-purple{background:#f0edff;color:#6a4be6}
+  .stat-val{font-size:28px;font-weight:800;margin:12px 0 4px;letter-spacing:-.5px}
+  .stat-foot{font-size:12px;color:var(--muted)}
+  .stat-foot b{color:#1e6b4b}
+  .grid-2{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin-bottom:18px}
+  .grid-2.equal{grid-template-columns:1fr 1fr}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px 12px}
+  .panel-title{font-size:15px;font-weight:800;margin:0}
+  .panel-sub{font-size:12px;color:var(--muted);margin:3px 0 0}
+  .panel-body{padding:4px 18px 18px}
+
+  /* 图表 */
+  .chart{display:flex;align-items:flex-end;gap:14px;height:190px;padding:14px 4px 0}
+  .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:8px;height:100%;min-width:0}
+  .bar-track{width:100%;max-width:46px;height:100%;display:flex;align-items:flex-end;background:linear-gradient(180deg,#f1f5fb,#f8fafd);border-radius:9px;overflow:hidden}
+  .bar-fill{width:100%;border-radius:9px;background:linear-gradient(180deg,#4b93f8,#1c5bb4);min-height:4px;transition:height .4s ease;position:relative}
+  .bar-fill.gold{background:linear-gradient(180deg,#f0c75e,#c9951b)}
+  .bar-val{font-size:11.5px;font-weight:700;color:#2a3d5c}
+  .bar-date{font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .status-list{display:flex;flex-direction:column;gap:13px;padding-top:8px}
+  .status-row{display:flex;align-items:center;gap:10px}
+  .status-name{width:56px;font-size:12.5px;color:#45536d;font-weight:600}
+  .status-track{flex:1;height:8px;background:#eef2f8;border-radius:99px;overflow:hidden}
+  .status-fill{height:100%;border-radius:99px}
+  .status-num{width:34px;text-align:right;font-weight:700;font-size:12.5px}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .legend span{font-size:11.5px;color:var(--muted);display:inline-flex;align-items:center;gap:5px}
+  .legend i{width:8px;height:8px;border-radius:2px;display:inline-block}
+
+  /* 表格 */
+  .toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .toolbar-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .toolbar .input,.toolbar .select{width:auto;min-width:150px;padding:9px 11px;background:#fff}
+  .search-box{position:relative}
+  .search-box .input{padding-left:34px;min-width:230px}
+  .search-box svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:#8b9ab3}
+  .table-wrap{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+  .table-scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;min-width:820px}
+  th{background:#f8fafd;color:#5d6d87;font-size:12px;font-weight:700;text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap;letter-spacing:.3px}
+  td{padding:12px 14px;border-bottom:1px solid #f0f3f8;vertical-align:middle;font-size:13px}
+  tbody tr:hover{background:#f9fbff}
+  tbody tr:last-child td{border-bottom:none}
+  .cell-user{display:flex;align-items:center;gap:10px;min-width:170px}
+  .cell-user .avatar{width:34px;height:34px;border-radius:10px;font-size:12.5px;flex:0 0 34px}
+  .cell-main{font-weight:700;color:#1c2a44;white-space:nowrap}
+  .cell-sub{font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap}
+  .mono{font-family:Consolas,"Courier New",monospace;font-size:12.5px;letter-spacing:.2px}
+  .money{font-weight:800;color:#12305c;white-space:nowrap}
+  .money small{font-weight:500;color:var(--muted);font-size:11px;display:block;margin-top:2px}
+  .badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:700;white-space:nowrap}
+  .badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+  .b-orange{background:#fff3e2;color:#c87817}.b-blue{background:#e9f2ff;color:#2168d6}.b-green{background:#e7f8ef;color:#128a58}
+  .b-gray{background:#eef1f6;color:#67748c}.b-red{background:#ffeded;color:#cf3f3f}.b-purple{background:#f0edff;color:#6847e0}
+  .b-navy{background:#e8eef8;color:#173b72}
+  .ops{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .link-btn{border:none;background:none;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:700;color:#2367c9}
+  .link-btn:hover{background:#eaf2ff}
+  .link-btn.danger{color:#cf3f3f}
+  .link-btn.danger:hover{background:#ffeded}
+  .empty{padding:46px 20px;text-align:center;color:var(--muted)}
+  .empty b{display:block;color:#33415c;font-size:15px;margin-bottom:6px}
+  /* 空数据提示独立于宽表格居中显示，窄屏/手机下也能看到 */
+  .empty-standalone{max-width:560px;margin:0 auto;white-space:normal}
+  .pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px;flex-wrap:wrap}
+  .pager-btns{display:flex;align-items:center;gap:6px}
+  .pg-btn{min-width:32px;height:32px;border-radius:8px;border:1px solid #dbe4f0;background:#fff;cursor:pointer;font-weight:600;color:#40506b;padding:0 8px}
+  .pg-btn:hover:not(:disabled){border-color:#7ea6e0;color:#1c5bb4}
+  .pg-btn.active{background:#12305c;border-color:#12305c;color:#fff}
+  .pg-btn:disabled{opacity:.45;cursor:not-allowed}
+
+  /* 弹窗 */
+  .modal-mask{position:fixed;inset:0;background:rgba(8,20,40,.55);backdrop-filter:blur(4px);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding:38px 16px;overflow-y:auto}
+  .modal{width:100%;max-width:620px;background:#fff;border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.35);animation:pop .18s ease;overflow:hidden}
+  .modal.wide{max-width:760px}
+  .modal.small{max-width:420px}
+  @keyframes pop{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;padding:18px 22px 14px;border-bottom:1px solid var(--line)}
+  .modal-title{font-size:17px;font-weight:800;margin:0}
+  .modal-close{border:none;background:#f2f5fa;width:30px;height:30px;border-radius:8px;cursor:pointer;color:#5b6a84;font-size:16px;line-height:1}
+  .modal-close:hover{background:#e6ecf5}
+  .modal-body{padding:18px 22px 6px;max-height:calc(100vh - 230px);overflow-y:auto}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
+  .form-grid .full{grid-column:1/-1}
+  .form-item label{display:block;font-size:12.5px;font-weight:700;color:#3c4b66;margin-bottom:6px}
+  .form-item label em{color:#d14343;font-style:normal;margin-left:2px}
+  .form-hint{font-size:11.5px;color:var(--muted);margin-top:5px}
+  .modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:14px 22px 18px;border-top:1px solid var(--line);background:#fbfcfe}
+  .modal-err{color:#d14343;font-size:12.5px;margin-right:auto;min-height:18px}
+  .detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px}
+  .detail-item{background:#f7f9fd;border:1px solid #edf1f8;border-radius:11px;padding:10px 12px}
+  .detail-item span{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+  .detail-item b{font-size:13px;color:#1d2c46;word-break:break-all}
+
+  /* Toast */
+  .toast-root{position:fixed;top:18px;right:22px;z-index:200;display:flex;flex-direction:column;gap:8px}
+  .toast{background:#0f2444;color:#fff;padding:11px 16px;border-radius:11px;box-shadow:0 12px 30px rgba(0,0,0,.25);font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;animation:slideIn .2s ease;max-width:340px}
+  .toast.ok{background:#0f6b4a}.toast.err{background:#a63232}
+  @keyframes slideIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+
+  /* 概览列表 */
+  .mini-list{display:flex;flex-direction:column}
+  .mini-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f1f4f9}
+  .mini-item:last-child{border-bottom:none}
+  .mini-item .avatar{width:32px;height:32px;font-size:12px;border-radius:9px;flex:0 0 32px}
+  .mini-main{flex:1;min-width:0}
+  .mini-main b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mini-main span{font-size:11.5px;color:var(--muted)}
+  .mini-right{font-size:11.5px;color:var(--muted);text-align:right;white-space:nowrap}
+  .audit-item{display:flex;gap:10px;padding:8px 0;border-bottom:1px dashed #edf1f7;font-size:12px}
+  .audit-item:last-child{border-bottom:none}
+  .audit-time{color:#9aa8bd;white-space:nowrap;font-size:11px}
+  .audit-text b{color:#1c3358}
+  .audit-text span{display:block;color:var(--muted);font-size:11px;margin-top:1px}
+  .quick-links{display:flex;gap:10px;flex-wrap:wrap}
+  .quick-link{border:1px solid #dbe4f0;background:#fbfdff;border-radius:11px;padding:9px 13px;font-weight:700;font-size:12.5px;color:#23406b;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+  .quick-link:hover{border-color:#8fb1e0;background:#f2f7ff}
+
+  /* 站点设置 & 轮播图 */
+  .settings-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .settings-tip{font-size:12.5px;color:var(--muted)}
+  .settings-tip b{color:#1c4f99}
+  .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .settings-grid .full{grid-column:1/-1}
+  .setting-panel .panel-body{padding-top:12px}
+  .img-field-row{display:flex;gap:8px;align-items:center}
+  .img-field-row .input{flex:1;min-width:0}
+  .img-preview{margin-top:8px;min-height:64px;border-radius:10px;border:1px dashed #d5e0f0;background:#f8fafd;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:5px}
+  .img-preview img{max-height:58px;max-width:100%;object-fit:contain;display:block}
+  .img-preview.empty{color:#9aa8bd;font-size:12px}
+  .banner-thumb{width:116px;height:48px;border-radius:8px;object-fit:cover;background:#eef2f8;border:1px solid #e3eaf4;display:block}
+  .banner-title{font-weight:700;color:#1c2a44;min-width:150px}
+  .form-actions{display:flex;align-items:center;gap:8px}
+  .uploading{opacity:.6;pointer-events:none}
+  .logo-batch{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:linear-gradient(135deg,#f4f8ff,#fffaf0);border:1px solid #e2eaf6;border-radius:12px;padding:12px 14px;margin-bottom:14px}
+  .logo-batch-info b{display:block;font-size:13.5px;color:#173b72}
+  .logo-batch-info span{font-size:12px;color:#7a879e}
+  @media (max-width:1100px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-2,.grid-2.equal{grid-template-columns:1fr}.settings-grid{grid-template-columns:1fr}}
+  @media (max-width:860px){
+    .sidebar{width:74px;flex-basis:74px}
+    .side-brand{padding:16px 10px;justify-content:center}.side-brand .brand-text{display:none}
+    .nav-item{justify-content:center;padding:12px 8px}.nav-item span{display:none}
+    .side-foot{display:none}
+    .topbar{padding:16px 16px 10px}.content{padding:6px 16px 28px}
+    .form-grid{grid-template-columns:1fr}
+    .search-box .input{min-width:170px}
+  }
+.batchPick{width:16px;height:16px;accent-color:#194f9a;cursor:pointer;vertical-align:middle}
+.batchPick:disabled{cursor:not-allowed;opacity:.45}
+.batchCell{width:42px;text-align:center!important;padding-inline:10px!important}
+.batchActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.batchActions .btn:disabled{opacity:.55;cursor:not-allowed}
+.img-preview:is([data-preview-for="fighter_group_qrcode"],[data-preview-for="collision_trade_qrcode_day"],[data-preview-for="collision_trade_qrcode_night"],[data-preview-for="store_player_deposit_qrcode_day"],[data-preview-for="store_player_deposit_qrcode_night"]):not(.empty){width:min(190px,100%);aspect-ratio:1;margin:12px auto 0;padding:0;border:0;min-height:0;overflow:hidden}
+.img-preview:is([data-preview-for="fighter_group_qrcode"],[data-preview-for="collision_trade_qrcode_day"],[data-preview-for="collision_trade_qrcode_night"],[data-preview-for="store_player_deposit_qrcode_day"],[data-preview-for="store_player_deposit_qrcode_night"]) img{width:100%;height:100%;max-height:none;object-fit:contain}
+.img-preview:is([data-preview-for="fighter_group_qrcode"],[data-preview-for="collision_trade_qrcode_day"],[data-preview-for="collision_trade_qrcode_night"],[data-preview-for="store_player_deposit_qrcode_day"],[data-preview-for="store_player_deposit_qrcode_night"]) img:is([src="/admin-uploads/img_1797830570321_1191.jpg"],[src="/admin-uploads/img_1797830577412_2737.jpg"],[src="/admin-uploads/img_1797830579869_6045.jpg"],[src="/admin-uploads/img_1797830582485_5609.jpg"],[src="/admin-uploads/img_1797830585073_5049.jpg"]){transform:scale(2.34) translateY(-1.9%);transform-origin:center}
+</style>
+</head>
+<body>
+
+<!-- 登录页 -->
+<div id="loginView" class="login-wrap">
+  <div class="login-card">
+    <div class="brand">
+      <div class="brand-logo">DL</div>
+      <div>
+        <div class="brand-name" id="loginBrandName">东来网络 · 管理后台</div>
+        <div class="brand-sub">DONGLAI ADMIN · OFFLINE</div>
+      </div>
+    </div>
+    <h1 class="login-title">管理员登录</h1>
+    <p class="login-desc">本地离线后台，可管理平台用户、订单及修改订单信息</p>
+    <form id="loginForm" autocomplete="off">
+      <div class="field">
+        <label>管理员账号</label>
+        <input class="input" id="loginUser" placeholder="请输入管理员账号" value="admin" required/>
+      </div>
+      <div class="field">
+        <label>登录密码</label>
+        <input class="input" id="loginPass" type="password" placeholder="请输入登录密码" value="admin123456" required/>
+      </div>
+      <div class="login-err" id="loginErr"></div>
+      <button class="btn btn-primary btn-block" type="submit" id="loginBtn">登录管理后台</button>
+    </form>
+    <div class="login-tip">
+      默认管理员账号：<b>admin</b>　密码：<b>admin123456</b>（建议登录后在后台修改）<br>
+      也可使用手机号 <b>13800000000</b> 登录。所有数据仅保存在本机离线目录中。
+    </div>
+  </div>
+</div>
+
+<!-- 后台主界面 -->
+<div id="appView" class="layout hidden">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="brand-logo">DL</div>
+      <div class="brand-text">
+        <div class="brand-name" id="sideBrandName">东来网络</div>
+        <div class="brand-sub">管理后台 · OFFLINE</div>
+      </div>
+      <a class="front-link" href="/"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10"/></svg>返回前台</a>
+    </div>
+    <nav class="side-nav">
+      <div class="nav-item active" data-page="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>
+        <span>数据概览</span>
+      </div>
+      <div class="nav-item" data-page="users">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c.5-3.4 3-5.2 6.2-5.2s5.7 1.8 6.2 5.2"/><path d="M16 4.5c2 .5 3.3 2 3.3 4s-1.3 3.3-3 3.8"/><path d="M17.5 14.8c2.2.5 3.6 2 4 4.6"/></svg>
+        <span>用户管理</span>
+      </div>
+      <div class="nav-item" data-page="accounts">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v15l-2.5-1.6-2.5 1.6-2.5-1.6L9.5 20 7 18.4 4.5 20V5A1.5 1.5 0 0 1 6 3.5Z"/><path d="M8.5 8.5h7M8.5 12.5h7M8.5 16h4"/></svg>
+        <span>订单管理</span>
+      </div>
+      <div class="nav-item" data-page="blacklist">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M5.7 5.7l12.6 12.6"/></svg>
+        <span>黑名单</span>
+      </div>
+      <div class="nav-item" data-page="chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 5.5h16a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H9.5L5 21v-3.5H4A1.5 1.5 0 0 1 2.5 16V7A1.5 1.5 0 0 1 4 5.5Z"/><path d="M7 10h10M7 13.5h6"/></svg>
+        <span>在线客服</span>
+      </div>
+      <div class="nav-item" data-page="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.54 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.1 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.46 9c.13.61.66 1.03 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03Z"/></svg>
+        <span>站点设置</span>
+      </div>
+      <div class="nav-item" data-page="banners">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4.5" width="18" height="15" rx="2.2"/><circle cx="8.2" cy="9.2" r="1.5"/><path d="m4 17 5.2-4.6 3.8 3.3 2.7-2.3L20 17"/></svg>
+        <span>轮播图管理</span>
+      </div>
+      <div class="nav-item" data-page="avatars">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.6 20c1.6-3.7 4.2-5.5 7.4-5.5s5.8 1.8 7.4 5.5"/></svg>
+        <span>头像库</span>
+      </div>
+      <div class="nav-item" data-page="default-images">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4.5" width="18" height="15" rx="2.2"/><circle cx="8.2" cy="9.2" r="1.5"/><path d="m4 17 5.2-4.6 3.8 3.3 2.7-2.3L20 17"/><path d="M17.2 3.2v3.6M15.4 5h3.6"/></svg>
+        <span>默认图片管理</span>
+      </div>
+    </nav>
+    <div class="side-foot"><span class="dot"></span>服务运行中<br>业务数据保存在服务器数据库 data/shop.sqlite</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 class="page-title" id="pageTitle">数据概览</h1>
+        <p class="page-sub" id="pageSub">平台用户、订单与交易数据总览</p>
+      </div>
+      <div class="userbox">
+        <div class="avatar gold">管</div>
+        <div class="user-meta"><b>超级管理员</b><span>admin · 正式后台</span></div>
+        <button class="btn btn-ghost btn-sm" id="logoutBtn">退出</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- 概览 -->
+      <section id="page-overview" class="page">
+        <div class="stats-grid" id="statsGrid"></div>
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div><h3 class="panel-title">近 7 天订单趋势</h3><p class="panel-sub">按订单创建时间统计每日订单数量</p></div>
+              <span class="badge b-navy" id="trendTotal"></span>
+            </div>
+            <div class="panel-body"><div class="chart" id="trendChart"></div></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><div><h3 class="panel-title">订单状态分布</h3><p class="panel-sub">当前全部订单状态占比</p></div></div>
+            <div class="panel-body"><div class="status-list" id="statusList"></div></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div><h3 class="panel-title">最近订单</h3><p class="panel-sub">最新创建的 6 笔订单</p></div>
+              <button class="btn btn-ghost btn-sm" data-goto="orders">查看全部订单</button>
+            </div>
+            <div class="table-scroll">
+              <table style="min-width:560px">
+                <thead><tr><th>订单号</th><th>商品</th><th>买家</th><th>金额</th><th>状态</th></tr></thead>
+                <tbody id="recentOrdersBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="panel">
+              <div class="panel-head">
+                <div><h3 class="panel-title">最新用户</h3><p class="panel-sub">最近注册的平台用户</p></div>
+                <button class="btn btn-ghost btn-sm" data-goto="users">查看全部</button>
+              </div>
+              <div class="panel-body"><div class="mini-list" id="recentUsersList"></div></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><div><h3 class="panel-title">操作日志</h3><p class="panel-sub">后台最近的数据变更记录</p></div></div>
+              <div class="panel-body"><div id="auditList"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><h3 class="panel-title">快捷操作</h3><p class="panel-sub">常用管理入口</p></div></div>
+          <div class="panel-body quick-links">
+            <button class="quick-link" id="quickAddUser">＋ 新增平台用户</button>
+            <button class="quick-link" data-goto="orders">订单 / 确认收款</button>
+            <button class="quick-link" data-goto="users">管理全部用户</button>
+            <button class="quick-link" data-goto="accounts">订单管理 / 账号列表</button>
+            <button class="quick-link" data-goto="settings">站点设置</button>
+            <button class="quick-link" data-goto="banners">轮播图管理</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 用户管理 -->
+      <section id="page-users" class="page hidden">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+              <input class="input" id="userSearch" placeholder="搜索昵称 / 账号 / 手机号 / ID"/>
+            </div>
+            <select class="select" id="userStatusFilter"><option value="">全部状态</option><option value="正常">正常</option><option value="禁用">禁用</option></select>
+            <select class="select" id="userRoleFilter"><option value="">全部角色</option><option value="出租方">出租方</option><option value="俱乐部打手">俱乐部打手</option><option value="超级管理员">超级管理员</option></select>
+            <button class="btn btn-ghost" id="userReset">重置</button>
+          </div>
+          <div class="batchActions"><button class="btn btn-danger" type="button" disabled id="usersBatch">批量删除（0）</button><button class="btn btn-primary" id="addUserBtn">＋ 新增用户</button></div>
+        </div>
+        <div class="table-wrap">
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th class="batchCell"><input class="batchPick" type="checkbox" id="usersAll" aria-label="全选本页用户" title="全选本页可删除的用户"></th><th>ID</th><th>用户信息</th><th>角色</th><th>余额（可用 / 冻结）</th><th>VIP</th><th>关联订单</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead>
+              <tbody id="usersBody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="usersPager"></div>
+        </div>
+      </section>
+
+      <!-- 订单管理 -->
+      <section id="page-orders" class="page hidden">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+              <input class="input" id="orderSearch" placeholder="搜索订单号 / 商品 / 买家 / 卖家 / 账号"/>
+            </div>
+            <select class="select" id="orderStatusFilter">
+              <option value="">全部状态</option><option value="待支付">待支付</option><option value="进行中">进行中</option><option value="已完成">已完成</option><option value="已取消">已取消</option><option value="退款中">退款中</option>
+            </select>
+            <button class="btn btn-ghost" id="orderReset">重置</button>
+          </div>
+          <div class="batchActions"><button class="btn btn-primary" type="button" id="orderExportBtn">导出订单数据</button><button class="btn btn-danger" type="button" disabled id="ordersBatch">批量删除（0）</button></div>
+        </div>
+        <div class="table-wrap">
+          <div class="table-scroll">
+            <table style="min-width:1080px">
+              <thead><tr><th class="batchCell"><input class="batchPick" type="checkbox" id="ordersAll" aria-label="全选本页订单" title="全选本页可删除的订单"></th><th>订单号 / 游戏</th><th>商品 / 登录凭证</th><th>买家 / 卖家</th><th>租金 / 押金</th><th>合计</th><th>租期</th><th>状态 / 支付</th><th>下单时间</th><th>操作</th></tr></thead>
+              <tbody id="ordersBody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="ordersPager"></div>
+        </div>
+      </section>
+
+      <!-- 黑名单管理 -->
+      <section id="page-blacklist" class="page hidden">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+              <input class="input" id="blacklistSearch" placeholder="搜索手机号 / IP / 昵称 / 原因">
+            </div>
+            <button class="btn btn-ghost" id="blacklistReset">重置</button>
+          </div>
+          <div class="batchActions"><button class="btn btn-primary" type="button" id="addBlacklistBtn">＋ 手动拉黑</button></div>
+        </div>
+        <div class="table-wrap">
+          <div class="table-scroll">
+            <table style="min-width:940px">
+              <thead><tr><th>ID</th><th>类型</th><th>手机号 / IP</th><th>关联用户</th><th>拉黑原因</th><th>操作人</th><th>拉黑时间</th><th>操作</th></tr></thead>
+              <tbody id="blacklistBody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="blacklistPager"></div>
+        </div>
+      </section>
+
+      <!-- 在线客服 -->
+      <section id="page-chat" class="page hidden">
+        <div style="display:flex;gap:16px;min-height:560px">
+          <div style="width:300px;flex-shrink:0;background:#fff;border-radius:14px;border:1px solid #e6ebf5;overflow:auto;max-height:660px">
+            <div style="padding:12px 14px;border-bottom:1px solid #eef1f8;display:flex;justify-content:space-between;align-items:center"><b>会话列表</b><button class="btn btn-ghost" id="chatRefresh" style="padding:4px 10px;font-size:12px">刷新</button></div>
+            <div id="chatSessions"><div style="padding:24px;text-align:center;color:#8a96ad">加载中...</div></div>
+          </div>
+          <div style="flex:1;background:#fff;border-radius:14px;border:1px solid #e6ebf5;display:flex;flex-direction:column;min-width:0;max-height:660px">
+            <div id="chatHead" style="padding:12px 16px;border-bottom:1px solid #eef1f8;font-weight:700;font-size:14px">请选择左侧会话</div>
+            <div id="chatMsgs" style="flex:1;overflow:auto;padding:16px;background:#f7f9fd;min-height:320px"></div>
+            <div style="padding:12px;border-top:1px solid #eef1f8;display:flex;gap:8px">
+              <input class="input" id="chatInput" placeholder="输入回复内容，回车发送" style="flex:1" disabled>
+              <button class="btn btn-primary" id="chatSend" disabled>发送</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 账号管理 -->
+      <section id="page-accounts" class="page hidden">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+              <input class="input" id="accountSearch" placeholder="搜索订单编号 / 名称 / 登录账号 / 卖家"/>
+            </div>
+            <select class="select" id="accountStatusFilter"><option value="">全部状态</option><option value="在售">在售</option><option value="进行中">进行中</option><option value="已完结">已完结</option></select>
+            <button class="btn btn-ghost" id="accountReset">重置</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <div class="table-scroll">
+            <table style="min-width:900px">
+              <thead><tr><th>订单编号</th><th>发布者</th><th>电话号码</th><th>租金</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
+              <tbody id="accountsBody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="accountsPager"></div>
+        </div>
+      </section>
+
+      <!-- 站点设置 -->
+      <section id="page-settings" class="page hidden">
+        <div class="settings-toolbar">
+          <div class="settings-tip">修改后点击「保存设置」即时生效，<b>刷新主站</b>即可看到新的标题、Logo、客服与公告配置。</div>
+          <div class="form-actions">
+            <button class="btn btn-ghost" id="settingsReload" type="button">重新载入</button>
+            <button class="btn btn-primary" id="saveSettingsBtn" type="button">保存设置</button>
+          </div>
+        </div>
+        <form id="settingsForm" class="settings-grid" autocomplete="off"></form>
+      </section>
+
+      <!-- 轮播图管理 -->
+      <section id="page-banners" class="page hidden">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+              <input class="input" id="bannerSearch" placeholder="搜索标题 / 跳转链接 / 备注"/>
+            </div>
+            <select class="select" id="bannerStatusFilter"><option value="">全部状态</option><option value="启用">启用</option><option value="停用">停用</option></select>
+            <button class="btn btn-ghost" id="bannerReset">重置</button>
+          </div>
+          <button class="btn btn-primary" id="addBannerBtn">＋ 新增轮播图</button>
+        </div>
+        <div class="table-wrap">
+          <div class="table-scroll">
+            <table style="min-width:920px">
+              <thead><tr><th>预览图</th><th>标题 / 备注</th><th>跳转链接</th><th>排序</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead>
+              <tbody id="bannersBody"></tbody>
+            </table>
+          </div>
+          <div class="pager" id="bannersFooter"></div>
+        </div>
+      </section>
+
+      <!-- 默认图片管理 -->
+      <section id="page-default-images" class="page hidden">
+        <div class="panel" style="margin-bottom:16px">
+          <div class="panel-head">
+            <div><h3 class="panel-title">解人脸专用群二维码</h3><p class="panel-sub" id="faceQrHint">群内点击「解人脸」时自动发送此二维码与加群说明</p></div>
+          </div>
+          <div style="display:flex;gap:20px;align-items:center;padding:16px">
+            <img id="faceQrPreview" alt="" style="width:180px;height:180px;object-fit:contain;border:1px solid #e5e7eb;border-radius:8px;background:#f8fafc;display:none"/>
+            <div>
+              <button class="btn btn-primary" id="faceQrUploadBtn" type="button">上传/更换二维码</button>
+              <input type="file" id="faceQrFile" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden"/>
+            </div>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div>
+              <strong style="font-size:14px;color:#172033">账号默认图片</strong>
+              <div class="page-sub" style="margin:4px 0 0">用户发布出租未上传「全部账号图片」时，系统自动使用这里设为默认的图片；图片数据保存在数据库 media_images 表</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-ghost" id="reloadDefaultImagesBtn" type="button">刷新列表</button>
+            <button class="btn btn-primary" id="uploadDefaultImageBtn" type="button">＋ 上传默认图片</button>
+            <input type="file" id="defaultImageFile" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden"/>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div><h3 class="panel-title">默认图片列表</h3><p class="panel-sub" id="defaultImagesSub">加载中...</p></div>
+          </div>
+          <div id="defaultImagesGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px;padding:16px"></div>
+        </div>
+      </section>
+
+      <!-- 头像库 -->
+      <section id="page-avatars" class="page hidden">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div>
+              <strong style="font-size:14px;color:#172033">头像库</strong>
+              <div class="page-sub" style="margin:4px 0 0">前台订单卡片没有上传图片时，会从这里随机调用一张；建议上传正方形图片</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn btn-ghost" id="reloadAvatarsBtn" type="button">刷新列表</button>
+            <button class="btn btn-primary" id="uploadAvatarBtn" type="button">＋ 上传头像</button>
+            <input type="file" id="avatarFile" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" multiple/>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div><h3 class="panel-title">头像列表</h3><p class="panel-sub" id="avatarsSub">加载中...</p></div>
+          </div>
+          <div id="avatarsGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;padding:16px"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div class="toast-root" id="toastRoot"></div>
+
+<script>
+(function(){
+  'use strict';
+  var TOKEN_KEY = 'mddj_admin_panel_token';
+  var token = localStorage.getItem(TOKEN_KEY) || '';
+  var currentPage = 'overview';
+  var overviewData = null;
+  var usersState = { q: '', status: '', role: '', page: 1, pageSize: 10, total: 0, list: [] };
+  var ordersState = { q: '', status: '', page: 1, pageSize: 10, total: 0, list: [] };
+  var accountsState = { q: '', status: '', page: 1, pageSize: 10, total: 0, list: [] };
+  var $ = function(id){ return document.getElementById(id); };
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
+  function money(n){ return '¥' + Number(n || 0).toFixed(2); }
+  function fmtTime(s){ return s ? String(s).slice(0, 16) : '--'; }
+  function toast(msg, type){
+    var el = document.createElement('div');
+    el.className = 'toast ' + (type === 'err' ? 'err' : type === 'ok' ? 'ok' : '');
+    el.textContent = msg;
+    $('toastRoot').appendChild(el);
+    setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); }, 2800);
+  }
+  function api(path, opts){
+    opts = opts || {};
+    var headers = { 'x-admin-token': token };
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    return fetch('/admin-api' + path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+    }).then(function(r){
+      return r.json().catch(function(){ return { code: r.status, msg: '响应解析失败' }; });
+    }).then(function(j){
+      if (j && j.code === 401) { doLogout(true); throw new Error('登录已过期，请重新登录'); }
+      if (!j || j.code !== 0) throw new Error((j && j.msg) || '请求失败');
+      return j.data;
+    });
+  }
+
+  /* ---------- 登录 ---------- */
+  function showLogin(){
+    $('loginView').classList.remove('hidden');
+    $('appView').classList.add('hidden');
+  }
+  function showApp(){
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+    navigate('overview');
+    syncBrandFromServer();
+  }
+  function doLogout(silent){
+    token = '';
+    localStorage.removeItem(TOKEN_KEY);
+    closeModal();
+    showLogin();
+    if (!silent) toast('已退出登录');
+  }
+  $('loginForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    var username = $('loginUser').value.trim();
+    var password = $('loginPass').value.trim();
+    $('loginErr').textContent = '';
+    $('loginBtn').disabled = true;
+    $('loginBtn').textContent = '登录中...';
+    fetch('/admin-api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: username, password: password })
+    }).then(function(r){ return r.json(); }).then(function(j){
+      if (j && j.code === 0 && j.data && j.data.token) {
+        token = j.data.token;
+        localStorage.setItem(TOKEN_KEY, token);
+        toast('登录成功，欢迎回来', 'ok');
+        showApp();
+      } else {
+        $('loginErr').textContent = (j && j.msg) || '登录失败';
+      }
+    }).catch(function(){ $('loginErr').textContent = '无法连接服务器，请稍后重试'; })
+    .finally(function(){ $('loginBtn').disabled = false; $('loginBtn').textContent = '登录管理后台'; });
+  });
+  $('logoutBtn').addEventListener('click', function(){ doLogout(); });
+
+  /* ---------- 导航 ---------- */
+  var pageMeta = {
+    overview: ['数据概览', '平台真实用户、订单与交易数据总览'],
+    users: ['用户管理', '查看、新增、编辑、禁用、调整余额或删除平台用户'],
+    orders: ['订单管理', '查看真实订单，确认线下收款、完成订单、退款或修改信息'],
+    blacklist: ['黑名单管理', '查看被拉黑的手机号与 IP，可解除拉黑或手动拉黑'],
+    chat: ['在线客服', '实时查看用户咨询与订单群消息，以平台客服身份回复'],
+    accounts: ['订单管理', '订单编号 / 发布者 / 电话号码 / 租金 / 状态 / 更新时间，可直接编辑'],
+    settings: ['站点设置', '配置站点标题、Logo、客服信息、二维码与公告'],
+    banners: ['轮播图管理', '管理主站首页轮播图、跳转链接、排序与启用状态'],
+    'default-images': ['默认图片管理', '上传并管理账号默认图片，用户未上传全部账号图片时系统自动使用'],
+    avatars: ['头像库', '管理前台订单卡片随机展示的图片']
+  };
+  function navigate(page){
+    currentPage = page;
+    document.querySelectorAll('.nav-item').forEach(function(el){ el.classList.toggle('active', el.getAttribute('data-page') === page); });
+    document.querySelectorAll('.page').forEach(function(el){ el.classList.toggle('hidden', el.id !== 'page-' + page); });
+    $('pageTitle').textContent = pageMeta[page][0];
+    $('pageSub').textContent = pageMeta[page][1];
+    if (page === 'overview') loadOverview();
+    if (page === 'users') loadUsers();
+    if (page === 'orders') loadOrders();
+    if (page === 'chat') loadChat();
+    if (page === 'blacklist') loadBlacklist();
+    if (page === 'accounts') loadAccounts();
+    if (page === 'settings') loadSettings();
+    if (page === 'banners') loadBanners();
+    if (page === 'default-images') loadDefaultImages();
+    if (page === 'avatars') loadAvatars();
+  }
+  document.querySelectorAll('.nav-item').forEach(function(el){
+    el.addEventListener('click', function(){ navigate(el.getAttribute('data-page')); });
+  });
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[data-goto]');
+    if (t) navigate(t.getAttribute('data-goto'));
+  });
+
+  /* ---------- 在线客服 ---------- */
+  var chatState = { sessions: [], current: 0, timer: null, lastId: 0, busy: false };
+  function fmtChatTime(ts){
+    if(!ts) return '';
+    var d = new Date(ts * 1000);
+    function p(n){ return n < 10 ? '0' + n : String(n); }
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function loadChat(){
+    loadChatSessions();
+    if(chatState.timer) clearInterval(chatState.timer);
+    chatState.timer = setInterval(function(){
+      if(currentPage !== 'chat') return;
+      loadChatSessions(true);
+      if(chatState.current) pollChatMessages();
+    }, 3000);
+  }
+  function loadChatSessions(silent){
+    api('/chat/sessions').then(function(d){
+      chatState.sessions = d.sessions || [];
+      var box = $('chatSessions'); if(!box) return;
+      if(!chatState.sessions.length){
+        box.innerHTML = '<div style="padding:24px;text-align:center;color:#8a96ad;font-size:13px;line-height:1.9">暂无会话<br>用户发起咨询或订单成交后会出现在这里</div>';
+        return;
+      }
+      box.innerHTML = chatState.sessions.map(function(s){
+        var active = Number(chatState.current) === Number(s.id);
+        return '<div class="chat-session-item" data-id="' + s.id + '" style="padding:12px 14px;border-bottom:1px solid #f1f4fa;cursor:pointer;' + (active ? 'background:#eef5ff;' : '') + '">'
+          + '<div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(s.title) + '</b>'
+          + (s.unread ? '<span style="background:#e5484d;color:#fff;border-radius:10px;padding:0 6px;font-size:11px;line-height:18px">' + s.unread + '</span>' : '') + '</div>'
+          + '<div style="font-size:12px;color:#8a96ad;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(s.last_message || '暂无消息') + '</div>'
+          + '<div style="font-size:11px;color:#a7b1c2;margin-top:3px">' + esc(fmtChatTime(s.last_time)) + (s.order_no ? ' · 订单 ' + esc(s.order_no) : '') + '</div>'
+          + '</div>';
+      }).join('');
+      box.querySelectorAll('.chat-session-item').forEach(function(el){
+        el.addEventListener('click', function(){ openChatSession(Number(el.getAttribute('data-id'))); });
+      });
+    }).catch(function(e){ if(!silent) toast(e.message, 'err'); });
+  }
+  function openChatSession(id){
+    if(!id) return;
+    chatState.current = id; chatState.lastId = 0;
+    $('chatMsgs').innerHTML = '';
+    api('/chat/messages?session_id=' + encodeURIComponent(id)).then(function(d){
+      var memberNames = (d.session.members || []).map(function(m){ return m.nickname + '(' + m.role + ')'; }).join('、');
+      $('chatHead').textContent = d.session.title + (d.session.order_no ? '（订单 ' + d.session.order_no + '）' : '') + (memberNames ? ' · ' + memberNames : '');
+      $('chatInput').disabled = false; $('chatSend').disabled = false;
+      renderChatMessages(d.messages || []);
+      loadChatSessions(true);
+    }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  function renderChatMessages(list){
+    (list || []).forEach(function(m){ appendChatMessage(m); });
+    var box = $('chatMsgs'); box.scrollTop = box.scrollHeight;
+  }
+  function renderRecalledBox(div, text){
+    div.style.cssText = 'display:flex;justify-content:center;margin-bottom:12px';
+    div.innerHTML = '<div style="padding:4px 12px;border-radius:999px;background:#f1f4fa;color:#8a96ad;font-size:12px;line-height:1.7">' + esc(text || '客服撤回了一条消息') + '</div>';
+  }
+  function recallChatMessage(m, div){
+    if(!m || !m.id) return;
+    confirmDialog('撤回消息', '确定撤回这条消息吗？撤回后会话内会显示“客服撤回了一条消息”。', function(){
+      api('/chat/recall', { method: 'POST', body: { message_id: m.id } }).then(function(){
+        toast('已撤回', 'ok');
+        renderRecalledBox(div, '客服撤回了一条消息');
+        loadChatSessions(true);
+      }).catch(function(e){ toast(e.message, 'err'); });
+    });
+  }
+  function appendChatMessage(m){
+    var box = $('chatMsgs');
+    if($('chat-msg-' + m.id)) return;
+    chatState.lastId = Math.max(chatState.lastId, Number(m.id) || 0);
+    var div = document.createElement('div');
+    div.id = 'chat-msg-' + m.id;
+    if(Number(m.recalled) === 1){ renderRecalledBox(div, m.content || '客服撤回了一条消息'); box.appendChild(div); box.scrollTop = box.scrollHeight; return; }
+    var mine = Number(m.is_admin) === 1;
+    div.style.cssText = 'display:flex;flex-direction:column;align-items:' + (mine ? 'flex-end' : 'flex-start') + ';margin-bottom:12px';
+    div.innerHTML = '<div style="display:flex;align-items:center;gap:8px;font-size:11px;color:#8a96ad;margin-bottom:3px">'
+      + '<span>' + esc(m.sender_name) + ' · ' + esc(String(m.created_at || '').slice(5, 16)) + '</span>'
+      + '<button type="button" class="link-btn" data-recall-msg="' + m.id + '" style="padding:0;font-size:11px;color:#e05252">撤回</button></div>'
+      + '<div style="max-width:72%;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word;' + (mine ? 'background:#2f6fd6;color:#fff' : 'background:#fff;border:1px solid #e5eaf3;color:#243049') + '">' + esc(m.content) + '</div>';
+    box.appendChild(div);
+    var rb = div.querySelector('[data-recall-msg]');
+    if(rb) rb.addEventListener('click', function(){ recallChatMessage(m, div); });
+    box.scrollTop = box.scrollHeight;
+  }
+  function pollChatMessages(){
+    if(!chatState.current || chatState.busy) return;
+    chatState.busy = true;
+    var sid = chatState.current;
+    api('/chat/messages?session_id=' + encodeURIComponent(sid) + '&after_id=' + chatState.lastId).then(function(d){
+      if(chatState.current !== sid) return;
+      var list = d.messages || [];
+      if(list.length){ renderChatMessages(list); loadChatSessions(true); }
+    }).catch(function(){}).finally(function(){ chatState.busy = false; });
+  }
+  function sendChat(){
+    var input = $('chatInput'); var txt = input.value.trim();
+    if(!txt || !chatState.current) return;
+    var sid = chatState.current;
+    $('chatSend').disabled = true;
+    api('/chat/send', { method: 'POST', body: { session_id: sid, message: txt } }).then(function(d){
+      input.value = '';
+      if(d && d.message) appendChatMessage(d.message);
+      loadChatSessions(true);
+    }).catch(function(e){ toast(e.message, 'err'); }).finally(function(){ $('chatSend').disabled = false; input.focus(); });
+  }
+  (function(){
+    var rbtn = $('chatRefresh');
+    if(rbtn) rbtn.addEventListener('click', function(){ loadChatSessions(); if(chatState.current) openChatSession(chatState.current); });
+    var sbtn = $('chatSend');
+    if(sbtn) sbtn.addEventListener('click', sendChat);
+    var cin = $('chatInput');
+    if(cin) cin.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); sendChat(); } });
+  })();
+
+  /* ---------- 订单数据导出 ---------- */
+  function copyPlainText(txt){
+    txt = String(txt == null ? '' : txt);
+    if(navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(txt);
+    return new Promise(function(resolve, reject){
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand('copy'); ta.remove();
+        if(ok) resolve(); else reject(new Error('copy failed'));
+      } catch(e){ reject(e); }
+    });
+  }
+  function showOrderExportModal(text, count){
+    var old = document.getElementById('orderExportModal'); if(old) old.remove();
+    var mask = document.createElement('div');
+    mask.id = 'orderExportModal';
+    mask.style.cssText = 'position:fixed;inset:0;background:rgba(8,20,45,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    mask.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:760px;width:100%;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.3)">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="font-size:16px">导出订单数据（共 ' + count + ' 条）</b><button type="button" class="link-btn" id="exportCloseBtn">关闭</button></div>'
+      + '<div style="font-size:12px;color:#8a96ad;margin-bottom:10px">格式：订单编号  纯币数量  流动数量  保险体力负重  aw子弹数量  刀皮（有则填）</div>'
+      + '<textarea id="exportTextBox" readonly style="width:100%;height:320px;border:1px solid #dbe3f0;border-radius:10px;padding:12px;font-size:13px;line-height:1.9;font-family:Consolas,Menlo,monospace;white-space:pre;overflow:auto;resize:vertical;box-sizing:border-box;background:#f8fbff;color:#243049">' + (text ? esc(text) : '暂无可导出的订单数据') + '</textarea>'
+      + '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-ghost" id="exportSelectBtn">全选</button><button type="button" class="btn btn-primary" id="exportCopyBtn">复制全部</button></div></div>';
+    document.body.appendChild(mask);
+    var ta = mask.querySelector('#exportTextBox');
+    mask.querySelector('#exportCloseBtn').addEventListener('click', function(){ mask.remove(); });
+    mask.addEventListener('click', function(e){ if(e.target === mask) mask.remove(); });
+    mask.querySelector('#exportSelectBtn').addEventListener('click', function(){ ta.focus(); ta.select(); });
+    var cbtn = mask.querySelector('#exportCopyBtn');
+    cbtn.addEventListener('click', function(){
+      ta.focus(); ta.select();
+      copyPlainText(text || '').then(function(){
+        toast('已复制导出内容', 'ok');
+        cbtn.textContent = '已复制'; setTimeout(function(){ cbtn.textContent = '复制全部'; }, 1500);
+      }, function(){ toast('复制失败，请点“全选”后手动复制', 'err'); });
+    });
+  }
+  (function(){
+    var eb = $('orderExportBtn');
+    if(eb) eb.addEventListener('click', function(){
+      api('/orders/export?q=' + encodeURIComponent(ordersState.q || '') + '&status=' + encodeURIComponent(ordersState.status || '')).then(function(d){
+        showOrderExportModal(d.text || '', d.count || 0);
+      }).catch(function(e){ toast(e.message, 'err'); });
+    });
+  })();
+
+  /* ---------- 黑名单管理 ---------- */
+  var blacklistState = { page: 1, pageSize: 20, q: '', list: [], total: 0, lastPage: 1 };
+  function blacklistTypeBadge(r){
+    return '<span class="badge ' + (r.type === 'mobile' ? 'b-blue' : 'b-purple') + '">' + esc(r.type_text || (r.type === 'mobile' ? '手机号' : 'IP')) + '</span>';
+  }
+  function loadBlacklist(){
+    api('/blacklist?page=' + blacklistState.page + '&pageSize=' + blacklistState.pageSize + '&q=' + encodeURIComponent(blacklistState.q)).then(function(d){
+      blacklistState.list = d.list || []; blacklistState.total = d.total || 0; blacklistState.lastPage = d.lastPage || 1;
+      if(d.page > d.lastPage && d.lastPage >= 1){ blacklistState.page = d.lastPage; return loadBlacklist(); }
+      renderBlacklist();
+    }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  function renderBlacklist(){
+    var list = blacklistState.list;
+    var body = $('blacklistBody');
+    var scroll = body.closest('.table-scroll');
+    var wrap = scroll.parentNode;
+    var oldEmpty = wrap.querySelector('.empty-standalone'); if(oldEmpty) oldEmpty.remove();
+    if(!list.length){
+      body.innerHTML = ''; scroll.style.display = 'none';
+      var emp = document.createElement('div');
+      emp.className = 'empty empty-standalone';
+      emp.innerHTML = '<b>暂无拉黑记录</b>可在用户管理中拉黑用户，或点击右上角“手动拉黑”添加手机号 / IP';
+      wrap.insertBefore(emp, $('blacklistPager'));
+      renderPager($('blacklistPager'), blacklistState, loadBlacklist);
+      return;
+    }
+    scroll.style.display = '';
+    body.innerHTML = list.map(function(r){
+      return '<tr>' +
+        '<td class="mono">#' + r.id + '</td>' +
+        '<td>' + blacklistTypeBadge(r) + '</td>' +
+        '<td><span class="mono" style="font-weight:700">' + esc(r.value) + '</span></td>' +
+        '<td>' + (r.user_id ? esc(r.nickname || '用户') + ' <span style="color:#8a96ad">#' + r.user_id + '</span>' : '<span style="color:#8a96ad">手动添加</span>') + '</td>' +
+        '<td>' + esc(r.reason || '-') + '</td>' +
+        '<td>' + esc(r.created_by || '管理员') + '</td>' +
+        '<td class="cell-sub" style="margin-top:0">' + fmtTime(r.created_at) + '</td>' +
+        '<td><div class="ops"><button class="link-btn" style="color:#128a58;font-weight:700" data-unblock="' + r.id + '">解除拉黑</button></div></td>' +
+        '</tr>';
+    }).join('');
+    renderPager($('blacklistPager'), blacklistState, loadBlacklist);
+    body.querySelectorAll('[data-unblock]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var r = list.find(function(x){ return x.id === Number(b.getAttribute('data-unblock')); });
+        if(!r) return;
+        confirmDialog('解除拉黑', '确定解除对「' + esc(r.value) + '」的拉黑吗？解除后该手机号 / IP 可重新注册本平台。', function(){
+          api('/blacklist/' + r.id, { method: 'DELETE' }).then(function(){ toast('已解除拉黑', 'ok'); loadBlacklist(); }).catch(function(e){ toast(e.message, 'err'); });
+        });
+      });
+    });
+  }
+  function openManualBlacklistModal(){
+    var old = document.getElementById('blacklistAddModal'); if(old) old.remove();
+    var mask = document.createElement('div'); mask.id = 'blacklistAddModal';
+    mask.style.cssText = 'position:fixed;inset:0;background:rgba(8,20,45,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    mask.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.3)">'
+      + '<b style="font-size:16px">手动添加黑名单</b>'
+      + '<div style="margin:12px 0 6px;font-size:12px;color:#8a96ad">选择类型后填写手机号或 IP，对应号码 / IP 将无法在本平台注册</div>'
+      + '<select class="select" id="blTypeSel" style="width:100%;margin-bottom:10px"><option value="mobile">手机号</option><option value="ip">IP 地址</option></select>'
+      + '<input class="input" id="blValueInput" placeholder="请输入 11 位手机号或 IP 地址" style="width:100%;margin-bottom:10px">'
+      + '<textarea id="blReasonInput" placeholder="拉黑原因（选填）" style="width:100%;height:70px;border:1px solid #dbe3f0;border-radius:10px;padding:10px;font-size:13px;box-sizing:border-box;resize:vertical"></textarea>'
+      + '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-ghost" id="blAddCancel">取消</button><button type="button" class="btn btn-primary" id="blAddConfirm">确认拉黑</button></div></div>';
+    document.body.appendChild(mask);
+    mask.querySelector('#blAddCancel').addEventListener('click', function(){ mask.remove(); });
+    mask.addEventListener('click', function(e){ if(e.target === mask) mask.remove(); });
+    mask.querySelector('#blAddConfirm').addEventListener('click', function(){
+      var type = mask.querySelector('#blTypeSel').value;
+      var value = mask.querySelector('#blValueInput').value.trim();
+      var reason = mask.querySelector('#blReasonInput').value.trim();
+      if(!value){ toast('请填写手机号或 IP', 'err'); return; }
+      var btn = mask.querySelector('#blAddConfirm'); btn.disabled = true;
+      api('/blacklist', { method: 'POST', body: { type: type, value: value, reason: reason } }).then(function(d){
+        mask.remove(); toast(d && d.existed ? '该记录已存在黑名单中' : '已加入黑名单', 'ok'); blacklistState.page = 1; loadBlacklist();
+      }).catch(function(e){ btn.disabled = false; toast(e.message, 'err'); });
+    });
+  }
+  function openBlacklistUserModal(u){
+    var old = document.getElementById('blacklistUserModal'); if(old) old.remove();
+    var mask = document.createElement('div'); mask.id = 'blacklistUserModal';
+    mask.style.cssText = 'position:fixed;inset:0;background:rgba(8,20,45,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    mask.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:480px;width:100%;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.3)">'
+      + '<b style="font-size:16px">拉黑用户</b>'
+      + '<div style="margin:12px 0;font-size:13px;line-height:1.9;color:#54617a">用户：<b>' + esc(u.nickname) + '</b>（ID ' + u.id + '，手机号 ' + esc(u.mobile) + '）<br>拉黑后将：<b>自动删除该用户信息及其发布的所有账号</b>、强制下线，并禁止该手机号及其登录 IP 再次注册本平台。</div>'
+      + '<textarea id="blUserReason" placeholder="填写拉黑原因（选填）" style="width:100%;height:76px;border:1px solid #dbe3f0;border-radius:10px;padding:10px;font-size:13px;box-sizing:border-box;resize:vertical"></textarea>'
+      + '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-ghost" id="blUserCancel">取消</button><button type="button" class="btn btn-danger" id="blUserConfirm">确认拉黑并删除</button></div></div>';
+    document.body.appendChild(mask);
+    mask.querySelector('#blUserCancel').addEventListener('click', function(){ mask.remove(); });
+    mask.addEventListener('click', function(e){ if(e.target === mask) mask.remove(); });
+    mask.querySelector('#blUserConfirm').addEventListener('click', function(){
+      var reason = mask.querySelector('#blUserReason').value.trim();
+      var btn = mask.querySelector('#blUserConfirm'); btn.disabled = true;
+      api('/users/' + u.id + '/blacklist', { method: 'POST', body: { reason: reason } }).then(function(d){
+        mask.remove(); toast((d && d.message) || '已拉黑该用户', 'ok'); loadUsers(); if(currentPage === 'blacklist') loadBlacklist();
+      }).catch(function(e){ btn.disabled = false; toast(e.message, 'err'); });
+    });
+  }
+  (function(){
+    var bs = $('blacklistSearch');
+    if(bs) bs.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ blacklistState.q = bs.value.trim(); blacklistState.page = 1; loadBlacklist(); } });
+    var br = $('blacklistReset');
+    if(br) br.addEventListener('click', function(){ if(bs) bs.value = ''; blacklistState.q = ''; blacklistState.page = 1; loadBlacklist(); });
+    var ba = $('addBlacklistBtn');
+    if(ba) ba.addEventListener('click', openManualBlacklistModal);
+  })();
+
+  /* ---------- 概览 ---------- */
+  function statusClass(s){
+    return ({ '待支付':'b-orange','进行中':'b-blue','已完成':'b-green','已取消':'b-gray','退款中':'b-red','正常':'b-green','在售':'b-green','禁用':'b-red','待审核':'b-orange','已驳回':'b-red','已下架':'b-gray','进行中':'b-blue','已完结':'b-green','普通用户':'b-gray','出租方':'b-blue','俱乐部':'b-purple','俱乐部打手':'b-purple','超级管理员':'b-gold b-navy' })[s] || 'b-gray';
+  }
+  function roleClass(r){
+    return ({ '超级管理员':'b-navy','出租方':'b-blue','俱乐部打手':'b-purple','俱乐部':'b-purple','普通用户':'b-gray' })[r] || 'b-gray';
+  }
+  function avatarColor(name){
+    var palette = ['#2f6fd6','#7b5cf0','#c9951b','#128a58','#d15a5a','#2b8a9a','#a25a2f'];
+    var sum = 0; String(name || '').split('').forEach(function(c){ sum += c.charCodeAt(0); });
+    return palette[sum % palette.length];
+  }
+  function initial(name){ return String(name || '?').trim().slice(0, 1); }
+  function loadOverview(){
+    api('/overview').then(function(d){
+      overviewData = d.stats;
+      renderOverview();
+    }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  function renderOverview(){
+    var s = overviewData;
+    if (!s) return;
+    var cards = [
+      { label:'平台用户总数', val: s.totalUsers, ico:'users', cls:'ico-blue', foot:'正常用户 <b>' + s.activeUsers + '</b> 人 · 今日新增 <b>' + s.todayUsers + '</b> 人' },
+      { label:'平台订单总数', val: s.totalOrders, ico:'order', cls:'ico-gold', foot:'今日新增订单 <b>' + s.todayOrders + '</b> 笔 · 待支付 <b>' + s.pending + '</b> 笔' },
+      { label:'进行中订单', val: s.ongoing, ico:'clock', cls:'ico-green', foot:'已完成 <b>' + s.completed + '</b> 笔 · 退款中 <b>' + s.refund + '</b> 笔' },
+      { label:'累计租金收入', val: money(s.totalRevenue), ico:'coin', cls:'ico-purple', foot:'不含已取消 / 待支付订单' }
+    ];
+    var icons = {
+      users:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c.5-3.4 3-5.2 6.2-5.2s5.7 1.8 6.2 5.2"/><path d="M16 4.5c2 .5 3.3 2 3.3 4s-1.3 3.3-3 3.8"/></svg>',
+      order:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v15l-2.5-1.6-2.5 1.6-2.5-1.6L9.5 20 7 18.4 4.5 20V5A1.5 1.5 0 0 1 6 3.5Z"/><path d="M8.5 8.5h7M8.5 12.5h7"/></svg>',
+      clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+      coin:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 9.2h7M8.5 12h7M12 9.2v7.6M9.5 15.5c.8.8 1.7 1.2 2.5 1.2s1.7-.4 2.5-1.2"/></svg>'
+    };
+    $('statsGrid').innerHTML = cards.map(function(c){
+      return '<div class="stat-card"><div class="stat-head"><span>' + c.label + '</span><span class="stat-ico ' + c.cls + '">' + icons[c.ico] + '</span></div>' +
+        '<div class="stat-val">' + c.val + '</div><div class="stat-foot">' + c.foot + '</div></div>';
+    }).join('');
+
+    // 趋势图
+    var max = Math.max.apply(null, s.trend.map(function(t){ return t.orders; }).concat([1]));
+    var weekTotal = s.trend.reduce(function(a, t){ return a + t.orders; }, 0);
+    $('trendTotal').textContent = '近 7 天共 ' + weekTotal + ' 笔';
+    $('trendChart').innerHTML = s.trend.map(function(t){
+      var h = Math.max(4, Math.round(t.orders / max * 100));
+      return '<div class="bar-col" title="' + esc(t.date) + '：' + t.orders + ' 笔，租金 ' + money(t.amount) + '">' +
+        '<div class="bar-val">' + t.orders + '</div><div class="bar-track"><div class="bar-fill' + (t.orders === max && max > 0 ? ' gold' : '') + '" style="height:' + h + '%"></div></div>' +
+        '<div class="bar-date">' + esc(t.date) + '</div></div>';
+    }).join('');
+
+    // 状态分布
+    var colors = { '待支付':'#e8912d','进行中':'#2f7df6','已完成':'#18a86b','已取消':'#9aa8bd','退款中':'#e05252' };
+    var total = Math.max(1, s.totalOrders);
+    $('statusList').innerHTML = Object.keys(colors).map(function(k){
+      var n = s.statusMap[k] || 0;
+      return '<div class="status-row"><div class="status-name">' + k + '</div><div class="status-track"><div class="status-fill" style="width:' + (n / total * 100).toFixed(1) + '%;background:' + colors[k] + '"></div></div><div class="status-num">' + n + '</div></div>';
+    }).join('') + '<div class="legend">' + Object.keys(colors).map(function(k){ return '<span><i style="background:' + colors[k] + '"></i>' + k + '</span>'; }).join('') + '</div>';
+
+    // 最近订单
+    $('recentOrdersBody').innerHTML = s.recentOrders.map(function(o){
+      return '<tr><td class="mono">' + esc(o.order_no) + '</td><td><div class="cell-main">' + esc(o.product_name) + '</div><div class="cell-sub">' + esc(o.game_name || '') + '</div></td>' +
+        '<td>' + esc(o.buyer_name) + '</td><td class="money">' + money(o.total_amount) + '</td><td><span class="badge ' + statusClass(o.status) + '">' + esc(o.status) + '</span></td></tr>';
+    }).join('') || '<tr><td colspan="5" class="empty">暂无订单</td></tr>';
+
+    // 最新用户
+    $('recentUsersList').innerHTML = s.recentUsers.map(function(u){
+      return '<div class="mini-item"><div class="avatar" style="background:' + avatarColor(u.nickname) + '">' + esc(initial(u.nickname)) + '</div>' +
+        '<div class="mini-main"><b>' + esc(u.nickname) + '</b><span>' + esc(u.mobile) + ' · ' + esc(u.role) + '</span></div>' +
+        '<div class="mini-right">' + money(u.balance) + '<br>' + fmtTime(u.created_at).slice(5) + '</div></div>';
+    }).join('') || '<div class="empty">暂无用户</div>';
+
+    // 操作日志
+    $('auditList').innerHTML = (s.audit || []).map(function(a){
+      return '<div class="audit-item"><div class="audit-time">' + esc(String(a.time).slice(5, 16)) + '</div><div class="audit-text"><b>' + esc(a.action) + ' · ' + esc(a.target) + '</b><span>' + esc(a.detail || '') + '</span></div></div>';
+    }).join('') || '<div class="empty">暂无操作记录</div>';
+  }
+  $('quickAddUser').addEventListener('click', function(){ navigate('users'); setTimeout(function(){ openUserModal(); }, 80); });
+
+  /* ---------- 分页渲染 ---------- */
+  function renderPager(el, st, loader){
+    var pages = Math.max(1, Math.ceil(st.total / st.pageSize));
+    var start = st.total ? (st.page - 1) * st.pageSize + 1 : 0;
+    var end = Math.min(st.total, st.page * st.pageSize);
+    var btns = '';
+    var list = [];
+    var add = function(p){ if (list.indexOf(p) < 0 && p >= 1 && p <= pages) list.push(p); };
+    add(1); add(st.page - 1); add(st.page); add(st.page + 1); add(pages);
+    list.sort(function(a,b){ return a - b; });
+    var last = 0;
+    list.forEach(function(p){
+      if (last && p - last > 1) btns += '<span style="padding:0 3px">…</span>';
+      btns += '<button class="pg-btn' + (p === st.page ? ' active' : '') + '" data-pg="' + p + '">' + p + '</button>';
+      last = p;
+    });
+    el.innerHTML = '<span>共 ' + st.total + ' 条' + (st.total ? '，当前显示 ' + start + '-' + end : '') + '</span>' +
+      '<div class="pager-btns"><button class="pg-btn" data-pg="' + (st.page - 1) + '" ' + (st.page <= 1 ? 'disabled' : '') + '>上一页</button>' + btns +
+      '<button class="pg-btn" data-pg="' + (st.page + 1) + '" ' + (st.page >= pages ? 'disabled' : '') + '>下一页</button></div>';
+    el.querySelectorAll('[data-pg]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var p = Number(b.getAttribute('data-pg'));
+        if (p >= 1 && p <= pages && p !== st.page) { st.page = p; loader(); }
+      });
+    });
+  }
+
+  /* ---------- 用户管理 ---------- */
+
+  function bindBatch(key,label,list,reload){
+    const body=$(key+'Body'),all=$(key+'All'),button=$(key+'Batch');
+    const rows=[];
+    if(!list.length){ var emptyTd=body.querySelector('td'); if(emptyTd) emptyTd.colSpan=10; }
+    list.forEach((item,index)=>{
+      const cell=body.rows[index].insertCell(0);
+      cell.className='batchCell';
+      const input=document.createElement('input');
+      input.type='checkbox';input.className='batchPick';
+      input.disabled=key==='users' && item.role==='超级管理员';
+      input.title=input.disabled?'超级管理员不可删除':'选择'+label+' #'+item.id;
+      input.setAttribute('aria-label',input.title);
+      cell.appendChild(input);
+      if(!input.disabled)rows.push({item,input});
+    });
+    const selected=()=>rows.filter(row=>row.input.checked);
+    function update(){
+      const n=selected().length;
+      all.disabled=!rows.length;
+      all.checked=n>0&&n===rows.length;
+      all.indeterminate=n>0&&n<rows.length;
+      button.disabled=!n;
+      button.textContent='批量删除（'+n+'）';
+    }
+    all.onchange=()=>{rows.forEach(x=>x.input.checked=all.checked);update()};
+    body.onchange=update;
+    update();
+    button.onclick=()=>{
+      const items=selected().map(x=>x.item);
+      if(!items.length)return;
+      const names=items.map(x=>esc(key==='users'?x.nickname+' (#'+x.id+')':x.order_no));
+      const count=items.length+(key==='users'?' 名用户':' 笔订单');
+      confirmDialog('批量删除'+label,'确定删除选中的 <b>'+count+'</b> 吗？删除后无法恢复。'+
+        (key==='users'?'将同时抹除这些用户的发布账号、关联订单、聊天记录与资金流水，且无法恢复。':'')+
+        '<div style="margin-top:12px;max-height:200px;overflow:auto;overflow-wrap:anywhere">'+names.join('<br>')+'</div>',async()=>{
+          let done=0;
+          const errors=[];
+          const initialToken=token;
+          button.disabled=true;
+          for(const item of items){
+            if(!token||token!==initialToken)break;
+            try{await api('/'+key+'/'+item.id,{method:'DELETE'});done++}
+            catch(e){errors.push('#'+item.id+' '+e.message);if(!token)break}
+          }
+          if(token===initialToken){
+            reload();
+            toast('已删除 '+done+' / '+items.length+' 条'+(errors.length?'，未完成项请核对。'+errors[0]:''),errors.length?'err':'ok');
+          }
+        });
+    };
+  }
+  function loadUsers(){
+    var qs = '?page=' + usersState.page + '&pageSize=' + usersState.pageSize +
+      '&q=' + encodeURIComponent(usersState.q) + '&status=' + encodeURIComponent(usersState.status) + '&role=' + encodeURIComponent(usersState.role);
+    api('/users' + qs).then(function(d){
+      usersState.list = d.list; usersState.total = d.total;
+      if (d.page > d.lastPage) { usersState.page = d.lastPage; return loadUsers(); }
+      renderUsers();
+    }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  function renderUsers(){
+    var list = usersState.list;
+    $('usersBody').innerHTML = list.map(function(u){
+      return '<tr>' +
+        '<td class="mono">#' + u.id + '</td>' +
+        '<td><div class="cell-user"><div class="avatar" style="background:' + avatarColor(u.nickname) + '">' + esc(initial(u.nickname)) + '</div><div><div class="cell-main">' + esc(u.nickname) + (u.id === 1 ? ' <span class="badge b-navy" style="margin-left:4px">管理员</span>' : '') + '</div><div class="cell-sub">@' + esc(u.username) + ' · ' + esc(u.mobile) + '</div></div></div></td>' +
+        '<td><span class="badge ' + roleClass(u.role) + '">' + esc(u.role) + '</span></td>' +
+        '<td class="money">' + money(u.balance) + '<div class="cell-sub" style="margin-top:0">冻结 ' + money(u.frozen || 0) + '</div></td>' +
+        '<td><span class="badge ' + (u.vip_level >= 7 ? 'b-purple' : u.vip_level > 0 ? 'b-blue' : 'b-gray') + '">VIP ' + u.vip_level + '</span></td>' +
+        '<td>' + u.order_count + ' 笔</td>' +
+        '<td><span class="badge ' + statusClass(u.status) + '">' + esc(u.status) + '</span></td>' +
+        '<td class="cell-sub" style="margin-top:0">' + fmtTime(u.created_at) + '</td>' +
+        '<td><div class="ops"><button class="link-btn" data-edit-user="' + u.id + '">编辑</button>' + (u.role === '超级管理员' ? '' : '<button class="link-btn" style="color:#d97706;font-weight:700" data-blacklist-user="' + u.id + '">拉黑</button><button class="link-btn danger" data-del-user="' + u.id + '">删除</button>') + '</div></td>' +
+        '</tr>';
+    }).join('') || '<tr><td colspan="9"><div class="empty"><b>没有找到匹配的用户</b>请调整搜索条件或新增用户</div></td></tr>';
+    bindBatch('users', '用户', list, loadUsers);
+    renderPager($('usersPager'), usersState, loadUsers);
+    $('usersBody').querySelectorAll('[data-edit-user]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var u = usersState.list.find(function(x){ return x.id === Number(b.getAttribute('data-edit-user')); });
+        if (u) openUserModal(u);
+      });
+    });
+    $('usersBody').querySelectorAll('[data-blacklist-user]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var u = usersState.list.find(function(x){ return x.id === Number(b.getAttribute('data-blacklist-user')); });
+        if (u) openBlacklistUserModal(u);
+      });
+    });
+    $('usersBody').querySelectorAll('[data-del-user]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var u = usersState.list.find(function(x){ return x.id === Number(b.getAttribute('data-del-user')); });
+        if (u) confirmDialog('删除用户', '确定要删除用户「' + esc(u.nickname) + '」吗？<br>将同时抹除该用户的<b>发布账号、关联订单、聊天记录、余额与资金流水、实名与地址信息</b>，且不可恢复。', function(){
+          api('/users/' + u.id, { method: 'DELETE' }).then(function(){ toast('用户已删除', 'ok'); loadUsers(); }).catch(function(e){ toast(e.message, 'err'); });
+        });
+      });
+    });
+  }
+  var userSearchTimer = null;
+  $('userSearch').addEventListener('input', function(){
+    clearTimeout(userSearchTimer);
+    userSearchTimer = setTimeout(function(){ usersState.q = $('userSearch').value.trim(); usersState.page = 1; loadUsers(); }, 260);
+  });
+  $('userStatusFilter').addEventListener('change', function(){ usersState.status = this.value; usersState.page = 1; loadUsers(); });
+  $('userRoleFilter').addEventListener('change', function(){ usersState.role = this.value; usersState.page = 1; loadUsers(); });
+  $('userReset').addEventListener('click', function(){
+    $('userSearch').value = ''; $('userStatusFilter').value = ''; $('userRoleFilter').value = '';
+    usersState.q = ''; usersState.status = ''; usersState.role = ''; usersState.page = 1; loadUsers();
+  });
+  $('addUserBtn').addEventListener('click', function(){ openUserModal(); });
+
+  function openUserModal(user){
+    var isEdit = !!user;
+    var u = user || { nickname:'', username:'', mobile:'', role:'出租方', balance:0, frozen:0, vip_level:0, status:'正常', remark:'' };
+    var body = '<form id="userForm" class="form-grid" autocomplete="off">' +
+      '<div class="form-item"><label>用户昵称<em>*</em></label><input class="input" name="nickname" value="' + esc(u.nickname) + '" placeholder="请输入昵称" required/></div>' +
+      '<div class="form-item"><label>登录账号</label><input class="input" name="username" value="' + esc(u.username) + '" placeholder="字母/数字/下划线"/></div>' +
+      '<div class="form-item"><label>手机号<em>*</em></label><input class="input" name="mobile" value="' + esc(u.mobile) + '" placeholder="11 位手机号" required/></div>' +
+      '<div class="form-item"><label>用户角色</label><select class="select" name="role">' + ['出租方','俱乐部打手','超级管理员'].map(function(r){ return '<option' + (u.role === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-item"><label>可用余额（元，可直接修改充值/扣减）</label><input class="input" name="balance" type="number" step="0.01" min="0" value="' + Number(u.balance || 0).toFixed(2) + '"/></div>' +
+      '<div class="form-item"><label>冻结余额（元，云股东待解冻佣金）</label><input class="input" name="frozen" type="number" step="0.01" min="0" value="' + Number(u.frozen || 0).toFixed(2) + '"/></div>' +
+      '<div class="form-item"><label>' + (isEdit ? '重置登录密码（留空不修改）' : '初始登录密码（留空默认 123456）') + '</label><input class="input" name="password" type="text" autocomplete="new-password" placeholder="至少 6 位"/></div>' +
+      '<div class="form-item"><label>VIP 等级（0-10）</label><input class="input" name="vip_level" type="number" min="0" max="10" value="' + Number(u.vip_level || 0) + '"/></div>' +
+      '<div class="form-item"><label>账号状态</label><select class="select" name="status"><option' + (u.status === '正常' ? ' selected' : '') + '>正常</option><option' + (u.status === '禁用' ? ' selected' : '') + '>禁用</option></select></div>' +
+      '<div class="form-item full"><label>备注</label><textarea class="textarea" name="remark" placeholder="选填，记录用户补充信息">' + esc(u.remark || '') + '</textarea></div>' +
+      '</form>';
+    openModal({
+      title: isEdit ? '编辑用户 · #' + u.id : '新增平台用户',
+      body: body,
+      submitText: isEdit ? '保存修改' : '创建用户',
+      onSubmit: function(){
+        var f = $('userForm');
+        var data = {
+          nickname: f.nickname.value.trim(), username: f.username.value.trim(), mobile: f.mobile.value.trim(),
+          role: f.role.value, balance: Number(f.balance.value) || 0, frozen: Number(f.frozen.value) || 0, vip_level: Number(f.vip_level.value) || 0,
+          status: f.status.value, remark: f.remark.value.trim(), password: f.password.value.trim() || undefined
+        };
+        if (!data.nickname) return Promise.reject(new Error('请输入用户昵称'));
+        if (!/^1\d{10}$/.test(data.mobile)) return Promise.reject(new Error('请输入正确的 11 位手机号'));
+        var req = isEdit ? api('/users/' + u.id, { method: 'PUT', body: data }) : api('/users', { method: 'POST', body: data });
+        return req.then(function(){ toast(isEdit ? '用户信息已更新' : '用户创建成功', 'ok'); closeModal(); loadUsers(); if (currentPage === 'overview') loadOverview(); });
+      }
+    });
+  }
+
+  /* ---------- 订单管理 ---------- */
+  function loadOrders(){
+    var qs = '?page=' + ordersState.page + '&pageSize=' + ordersState.pageSize +
+      '&q=' + encodeURIComponent(ordersState.q) + '&status=' + encodeURIComponent(ordersState.status);
+    api('/orders' + qs).then(function(d){
+      ordersState.list = d.list; ordersState.total = d.total;
+      if (d.page > d.lastPage) { ordersState.page = d.lastPage; return loadOrders(); }
+      renderOrders();
+    }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  function orderAction(o, action, title, text){
+    confirmDialog(title, text, function(){
+      api('/orders/' + o.id + '/' + action, { method: 'POST', body: {} }).then(function(){
+        toast(title + '成功', 'ok'); loadOrders();
+      }).catch(function(e){ toast(e.message, 'err'); });
+    });
+  }
+  function renderOrders(){
+    var list = ordersState.list;
+    var oScroll = $('ordersBody').closest('.table-scroll');
+    var oWrap = oScroll.parentNode;
+    var oOld = oWrap.querySelector('.empty-standalone');
+    if(oOld) oOld.remove();
+    if(!list.length){
+      $('ordersBody').innerHTML = '';
+      oScroll.style.display = 'none';
+      var oEmp = document.createElement('div');
+      oEmp.className = 'empty empty-standalone';
+      oEmp.innerHTML = '<b>没有找到匹配的订单</b>请调整搜索条件，订单会随用户下单自动生成';
+      oWrap.insertBefore(oEmp, $('ordersPager'));
+      bindBatch('orders', '订单', list, loadOrders);
+      renderPager($('ordersPager'), ordersState, loadOrders);
+      return;
+    }
+    oScroll.style.display = '';
+    $('ordersBody').innerHTML = list.map(function(o){
+      var creds = String(o.credentials || '').replace(/\n/g, ' / ');
+      var ops = '';
+      if (o.can_confirm_pay) ops += '<button class="link-btn" style="color:#128a58;font-weight:700" data-order-act="confirm-pay" data-id="' + o.id + '">确认收款</button>';
+      if (o.can_complete) ops += '<button class="link-btn" data-order-act="complete" data-id="' + o.id + '">完成</button>';
+      if (o.can_refund) ops += '<button class="link-btn danger" data-order-act="refund" data-id="' + o.id + '">退款</button>';
+      return '<tr>' +
+        '<td><div class="cell-main mono">' + esc(o.order_no) + '</div><div class="cell-sub">' + esc(o.game_name || '') + ' · #' + o.id + '</div></td>' +
+        '<td><div class="cell-main">' + esc(o.product_name) + '</div><div class="cell-sub" style="max-width:220px;white-space:normal;word-break:break-all">' + esc(creds || '未填写凭证') + '</div></td>' +
+        '<td><div class="cell-main">' + esc(o.buyer_name) + ' <span class="cell-sub" style="display:inline;margin:0">' + esc(o.buyer_mobile || '') + '</span></div><div class="cell-sub">卖家：' + esc(o.seller_name || '平台自营') + '</div></td>' +
+        '<td><div class="money" style="font-weight:700">' + money(o.rent_amount) + '</div>' + (o.income_status ? '<div class="cell-sub">号主' + ({held:'冻结',released:'已到账',void:'已撤销'}[o.income_status]) + ' ' + money(o.seller_income) + '</div>' : '') + '<div class="cell-sub">押金 ' + money(o.deposit) + '</div></td>' +
+        '<td class="money">' + money(o.total_amount) + '</td>' +
+        '<td>' + o.duration + ' 小时</td>' +
+        '<td><span class="badge ' + statusClass(o.status) + '">' + esc(o.status) + '</span><div class="cell-sub">' + esc(o.pay_type===90 ? '兑换码免付' : o.pay_status > 0 ? ('已收款 · ' + (o.pay_type === 3 ? '余额支付' : (o.pay_type === 2 ? '支付宝' : '微信'))) : o.pay_type_text) + '</div></td>' +
+        '<td class="cell-sub" style="margin-top:0">' + fmtTime(o.created_at) + '</td>' +
+        '<td><div class="ops">' + ops + '<button class="link-btn" data-edit-order="' + o.id + '">编辑</button><button class="link-btn danger" data-del-order="' + o.id + '">删除</button></div></td>' +
+        '</tr>';
+    }).join('') || '<tr><td colspan="9"><div class="empty"><b>没有找到匹配的订单</b>请调整搜索条件，订单会随用户下单自动生成</div></td></tr>';
+    bindBatch('orders', '订单', list, loadOrders);
+    renderPager($('ordersPager'), ordersState, loadOrders);
+    $('ordersBody').querySelectorAll('[data-order-act]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var o = ordersState.list.find(function(x){ return x.id === Number(b.getAttribute('data-id')); });
+        if (!o) return;
+        var act = b.getAttribute('data-order-act');
+        if (act === 'confirm-pay') orderAction(o, 'confirm-pay', '确认收款', '确认已收到订单 <b>' + esc(o.order_no) + '</b> 的款项 <b>' + money(o.total_amount) + '</b> 吗？<br>确认后订单立即生效，买家可查看登录凭证，租金计入卖家余额。');
+        else if (act === 'complete') orderAction(o, 'complete', '完成订单', '确认将订单 <b>' + esc(o.order_no) + '</b> 标记为已完成吗？冻结的租金将转入号主可用余额。');
+        else if (act === 'refund') orderAction(o, 'refund', '订单退款', '确定为订单 <b>' + esc(o.order_no) + '</b> 退款 <b>' + money(o.total_amount) + '</b> 吗？已支付金额将退回买家余额，并扣回卖家租金收入。');
+      });
+    });
+    $('ordersBody').querySelectorAll('[data-edit-order]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var o = ordersState.list.find(function(x){ return x.id === Number(b.getAttribute('data-edit-order')); });
+        if (o) openOrderModal(o);
+      });
+    });
+    $('ordersBody').querySelectorAll('[data-del-order]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var o = ordersState.list.find(function(x){ return x.id === Number(b.getAttribute('data-del-order')); });
+        if (o) confirmDialog('删除订单', '确定要删除订单「' + esc(o.order_no) + '」吗？删除后不可恢复。', function(){
+          api('/orders/' + o.id, { method: 'DELETE' }).then(function(){ toast('订单已删除', 'ok'); loadOrders(); }).catch(function(e){ toast(e.message, 'err'); });
+        });
+      });
+    });
+  }
+  var orderSearchTimer = null;
+  $('orderSearch').addEventListener('input', function(){
+    clearTimeout(orderSearchTimer);
+    orderSearchTimer = setTimeout(function(){ ordersState.q = $('orderSearch').value.trim(); ordersState.page = 1; loadOrders(); }, 260);
+  });
+  $('orderStatusFilter').addEventListener('change', function(){ ordersState.status = this.value; ordersState.page = 1; loadOrders(); });
+  $('orderReset').addEventListener('click', function(){
+    $('orderSearch').value = ''; $('orderStatusFilter').value = '';
+    ordersState.q = ''; ordersState.status = ''; ordersState.page = 1; loadOrders();
+  });
+  function openOrderModal(order){
+    var o = order;
+    var statuses = o.pay_status ? ['进行中','已完成','已取消'] : ['待支付','进行中','已取消'];
+    if (!statuses.includes(o.status)) statuses.unshift(o.status);
+    var body = '<form id="orderForm" class="form-grid" autocomplete="off">' +
+      '<div class="form-item"><label>订单号</label><input class="input" name="order_no" value="' + esc(o.order_no) + '" maxlength="40" placeholder="请输入订单号"/></div>' +
+      '<div class="form-item"><label>租期（小时）</label><input class="input" value="' + esc(o.duration) + '" readonly style="background:#f6f9ff"/></div>' +
+      '<div class="form-item full"><label>商品 / 账号名称</label><input class="input" value="' + esc(o.product_name) + '" readonly style="background:#f6f9ff"/></div>' +
+      '<div class="form-item"><label>买家</label><input class="input" value="' + esc(o.buyer_name + (o.buyer_mobile ? ' · ' + o.buyer_mobile : '')) + '" readonly style="background:#f6f9ff"/></div>' +
+      '<div class="form-item"><label>卖家</label><input class="input" value="' + esc(o.seller_name || '平台自营') + '" readonly style="background:#f6f9ff"/></div>' +
+      '<div class="form-item"><label>租金（元）</label><input class="input" name="rent_amount" type="number" step="0.01" min="0" value="' + Number(o.rent_amount || 0).toFixed(2) + '"/></div>' +
+      '<div class="form-item"><label>押金（元）</label><input class="input" name="deposit" type="number" step="0.01" min="0" value="' + Number(o.deposit || 0).toFixed(2) + '"/></div>' +
+      '<div class="form-item"><label>订单状态</label><select class="select" name="status">' + statuses.map(function(s){ return '<option' + (o.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-item"><label>订单合计</label><input class="input" id="orderTotalPreview" value="' + money(Number(o.rent_amount || 0) + Number(o.deposit || 0)) + '" readonly style="background:#f6f9ff;font-weight:800;color:#12305c"/></div>' +
+      '<div class="form-item full"><label>交付给买家的登录凭证（账号 / 密码）</label><textarea class="textarea" name="credentials" placeholder="账号：xxx&#10;密码：xxx">' + esc(o.credentials || '') + '</textarea></div>' +
+      '<div class="form-item full"><label>订单备注</label><textarea class="textarea" name="remark" placeholder="选填，记录改价、延期、退款等说明">' + esc(o.remark || '') + '</textarea></div>' +
+      '</form>';
+    openModal({
+      title: '编辑订单 · ' + o.order_no,
+      body: body,
+      wide: true,
+      submitText: '保存修改',
+      onMount: function(){
+        var f = $('orderForm');
+        if (o.pay_status) f.rent_amount.readOnly = f.deposit.readOnly = true;
+        var update = function(){
+          var total = (Number(f.rent_amount.value) || 0) + (Number(f.deposit.value) || 0);
+          $('orderTotalPreview').value = money(total);
+        };
+        f.rent_amount.addEventListener('input', update);
+        f.deposit.addEventListener('input', update);
+      },
+      onSubmit: function(){
+        var f = $('orderForm');
+        var data = {
+          order_no: f.order_no.value.trim(),
+          rent_amount: Number(f.rent_amount.value) || 0, deposit: Number(f.deposit.value) || 0,
+          status: f.status.value, credentials: f.credentials.value, remark: f.remark.value.trim()
+        };
+        if (!data.order_no) return Promise.reject(new Error('订单号不能为空'));
+        if (data.rent_amount < 0 || data.deposit < 0) return Promise.reject(new Error('金额不能为负数'));
+        return api('/orders/' + o.id, { method: 'PUT', body: data })
+          .then(function(res){
+            var msg = '订单信息已更新';
+            if (res && Number(res.credited) > 0) msg += '，租金 ¥' + Number(res.credited).toFixed(2).replace(/\.00$/, '') + ' 已到账卖家余额';
+            toast(msg, 'ok'); closeModal(); loadOrders(); if (currentPage === 'overview') loadOverview();
+          });
+      }
+    });
+  }
+
+  /* ---------- 账号管理（真实发布账号） ---------- */
+  function copyText(text){
+    text = String(text || '');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function(){ toast('已复制：' + text, 'ok'); }).catch(function(){ fallbackCopy(text); });
+    }
+    fallbackCopy(text);
+    return Promise.resolve();
+  }
+  function fallbackCopy(text){
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+      toast('已复制：' + text, 'ok');
+    } catch (e) { toast('复制失败，请手动复制：' + text, 'err'); }
+  }
+  function credentialText(a){
+    return '账号：' + (a.account || '（未填写）') + '\n密码：' + (a.password || '（未填写）');
+  }
+  function toggleProductStatus(p, action, onDone){
+    var titles = { offline: ['下架账号', '确定下架账号「' + esc(p.name) + '」吗？下架后用户将无法下单。'], online: ['上架账号', '确定重新上架账号「' + esc(p.name) + '」吗？'] };
+    var t = titles[action];
+    if (!t) return;
+    confirmDialog(t[0], t[1], function(){
+      api('/accounts/' + p.id + '/status', { method: 'POST', body: { action: action } })
+        .then(function(){ toast(t[0] + '成功', 'ok'); if (onDone) onDone(); }).catch(function(e){ toast(e.message, 'err'); });
+    });
+  }
+  function showProductQr(id){
+    fetch('/api/xilumarket.product/qr?id=' + id).then(function(r){ return r.json(); }).then(function(j){
+      if (Number(j.code) !== 1) throw new Error(j.msg || '二维码生成失败');
+      var d = j.data || {};
+      openModal({ title: '订单二维码 · ' + (d.publish_no || ('#' + d.id)), hideCancel: true,
+        body: '<div style="text-align:center"><img src="' + esc(d.path) + '" alt="二维码" style="width:240px;height:240px;border:1px solid #e6ebf3;border-radius:12px;background:#fff;padding:8px">' +
+          '<div style="margin-top:10px;font-size:12px;color:#6b7b96;word-break:break-all">' + esc(d.content) + '</div>' +
+          '<a href="' + esc(d.path) + '" download="' + esc((d.publish_no || 'qrcode') + '.png') + '" style="display:inline-block;margin-top:10px;color:#2f7df6;font-size:13px">下载二维码图片</a></div>' });
+    }).catch(function(e){ toast(e.message || '二维码生成失败'); });
+  }
+  function showLinkMobile(id){
+    openModal({
+      title: '关联手机号 · 订单 #' + id,
+      submitText: '关联并过户',
+      body: '<form id="linkMobileForm" class="form-grid" autocomplete="off">' +
+        '<div class="form-item full"><label>手机号</label><input class="input" name="mobile" type="tel" maxlength="11" placeholder="请输入 11 位手机号"/></div>' +
+        '<div class="form-hint" style="grid-column:1/-1">该手机号未注册时会自动创建平台账号，初始密码 <b>12345678</b>；关联后该订单将过户到该用户名下，后续租金收益归该用户。仅管理员发布的订单可关联。</div>' +
+        '</form>',
+      onSubmit: function(){
+        var f = $('linkMobileForm');
+        var v = String(f.mobile.value || '').trim();
+        if (!/^1[3-9]\d{9}$/.test(v)) return Promise.reject(new Error('请输入正确的手机号'));
+        return api('/accounts/' + id + '/link-mobile', { method: 'POST', body: { mobile: v } })
+          .then(function(res){
+            var u = (res && res.user) || {};
+            closeModal();
+            toast((u.is_new ? '已自动注册并过户给 ' : '已过户给 ') + (u.mobile || v), 'ok');
+            loadAccounts();
+          });
+      }
+    });
+  }
+  function productOpsHtml(a, prefix){
+    var ops = '';
+    if (a.raw_status === 'active') {
+      ops += '<button class="link-btn" data-status-act="offline" data-account-id="' + a.id + '">下架</button>';
+    } else {
+      ops += '<button class="link-btn" style="color:#128a58;font-weight:700" data-status-act="online" data-account-id="' + a.id + '">上架</button>';
+    }
+    ops += '<button class="link-btn" data-copy-cred="' + a.id + '">复制凭证</button>';
+    ops += '<button class="link-btn" data-edit-account="' + a.id + '">编辑</button>';
+    ops += '<button class="link-btn" data-link-mobile="' + a.id + '">关联手机号</button>';
+    ops += '<button class="link-btn" data-qr="' + a.id + '">二维码</button>';
+    ops += '<button class="link-btn danger" data-del-account="' + a.id + '">删除</button>';
+    return ops;
+  }
+  function manageVouchers(account){
+    const pid=account.id;
+    function request(action,id){
+      return fetch('/api/xilumarket.order/voucher',{method:'POST',headers:{
+        'Content-Type':'application/json','x-admin-token':token,
+        token:(localStorage.getItem('token')||'').replace(/^"|"$/g,'')
+      },body:JSON.stringify({action,ids:pid,id})}).then(r=>r.json()).then(r=>{
+        if(r.code!==1)throw Error(r.msg||'操作失败');
+        return r.data;
+      });
+    }
+    openModal({title:'兑换码 · 账号 #'+pid,body:'<p>仅限此账号使用一次，买家免付租金和押金。兑换时冻结号主租金，后台完结后到账。请只发给指定买家。</p><div id="issuedCode" style="margin:16px 0"></div><div id="voucherList">正在查询…</div>',
+      submitText:'生成兑换码',onSubmit:async()=>{
+        const target=$('issuedCode'),result=await request('issue');
+        if(!target.isConnected)return;
+        target.innerHTML='<p>完整兑换码仅显示本次，请立即复制。</p><input class="input" readonly><button class="link-btn">复制兑换码</button>';
+        target.querySelector('input').value=result.code;
+        target.querySelector('button').onclick=()=>copyText(result.code);
+        await refresh();
+      }});
+    const list=$('voucherList');
+    async function refresh(){
+      const rows=await request('list');
+      list.innerHTML=rows.length?'<b>最近发放记录</b>':'暂无发放记录';
+      for(const row of rows){
+        const div=document.createElement('div');
+        div.style.cssText='padding:10px 0;border-bottom:1px solid #edf0f6';
+        div.textContent='…'+row.suffix+' · '+row.issued+' · '+(row.order_id?'已兑换 · 订单 #'+row.order_id:row.revoked?'已作废':row.changed?'信息变更':'未使用');
+        if(!row.order_id&&!row.revoked){
+          const btn=document.createElement('button');btn.className='link-btn danger';btn.textContent='作废';
+          btn.onclick=async()=>{if(confirm('确定作废尾号 '+row.suffix+' 的兑换码？'))try{await request('revoke',row.id);await refresh()}catch(e){toast(e.message)}};
+          div.append(btn);
+        }
+        list.append(div);
+      }
+    }
+    refresh().catch(e=>list.textContent=e.message);
+  }
+  function bindProductRowActions(state, reload){
+    $(state.bodyId).querySelectorAll('[data-qr]').forEach(function(b){ b.onclick = function(){ showProductQr(Number(b.dataset.qr)); }; });
+    $(state.bodyId).querySelectorAll('[data-link-mobile]').forEach(function(b){ b.onclick = function(){ showLinkMobile(Number(b.dataset.linkMobile)); }; });
+    var body = $(state.bodyId);
+    body.querySelectorAll('[data-status-act]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var a = state.list.find(function(x){ return x.id === Number(b.getAttribute('data-account-id')); });
+        if (a) toggleProductStatus(a, b.getAttribute('data-status-act'), reload);
+      });
+    });
+    body.querySelectorAll('[data-copy-cred]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var a = state.list.find(function(x){ return x.id === Number(b.getAttribute('data-copy-cred')); });
+        if (a) copyText(credentialText(a));
+      });
+    });
+    body.querySelectorAll('[data-edit-account]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var a = state.list.find(function(x){ return x.id === Number(b.getAttribute('data-edit-account')); });
+        if (a) openProductModal(a, reload);
+      });
+    });
+    body.querySelectorAll('[data-del-account]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var a = state.list.find(function(x){ return x.id === Number(b.getAttribute('data-del-account')); });
+        if (!a) return;
+        confirmDialog('删除账号', '确定删除「' + esc(a.publish_no || a.name) + '」吗？该账号及其关联订单会一并删除，用户端「我的订单」将不再显示，且不可恢复。', function(){
+          api('/accounts/' + a.id, { method: 'DELETE' }).then(function(){ toast('账号已删除', 'ok'); reload(); }).catch(function(e){ toast(e.message, 'err'); });
+        });
+      });
+    });
+  }
+  function loadAccounts(){
+    var qs = '?page=' + accountsState.page + '&pageSize=' + accountsState.pageSize +
+      '&q=' + encodeURIComponent(accountsState.q) + '&status=' + encodeURIComponent(accountsState.status);
+    api('/accounts' + qs).then(function(d){
+      accountsState.list = d.list; accountsState.total = d.total;
+      if (d.page > d.lastPage) { accountsState.page = d.lastPage; return loadAccounts(); }
+      renderAccounts();
+    }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  function renderAccounts(){
+    var list = accountsState.list;
+    accountsState.bodyId = 'accountsBody';
+    var aScroll = $('accountsBody').closest('.table-scroll');
+    var aWrap = aScroll.parentNode;
+    var aOld = aWrap.querySelector('.empty-standalone');
+    if(aOld) aOld.remove();
+    if(!list.length){
+      $('accountsBody').innerHTML = '';
+      aScroll.style.display = 'none';
+      var aEmp = document.createElement('div');
+      aEmp.className = 'empty empty-standalone';
+      aEmp.innerHTML = '<b>暂无发布账号</b>用户在租号大厅发布账号后会显示在这里';
+      aWrap.insertBefore(aEmp, $('accountsPager'));
+      renderPager($('accountsPager'), accountsState, loadAccounts);
+      bindProductRowActions(accountsState, loadAccounts);
+      return;
+    }
+    aScroll.style.display = '';
+    $('accountsBody').innerHTML = list.map(function(a){
+      return '<tr>' +
+        '<td class="mono">' + esc(a.publish_no || ('#' + a.id)) + '</td>' +
+        '<td><div class="cell-main">' + esc(a.seller || '—') + '</div>' + (a.name ? '<div class="cell-sub">' + esc(a.name) + '</div>' : '') + '</td>' +
+        '<td class="mono">' + esc(a.seller_mobile || '—') + '</td>' +
+        '<td class="money">' + money(a.price) + '</td>' +
+        '<td><span class="badge ' + statusClass(a.status) + '">' + esc(a.status) + '</span>' + (a.remark ? '<div class="cell-sub">' + esc(a.remark) + '</div>' : '') + '</td>' +
+        '<td class="cell-sub" style="margin-top:0">' + fmtTime(a.updated_at) + '</td>' +
+        '<td><div class="ops">' + productOpsHtml(a) + '</div></td>' +
+        '</tr>';
+    }).join('') || '<tr><td colspan="7"><div class="empty"><b>暂无发布账号</b>用户在租号大厅发布账号后会显示在这里</div></td></tr>';
+    renderPager($('accountsPager'), accountsState, loadAccounts);
+    bindProductRowActions(accountsState, loadAccounts);
+  }
+  var accountSearchTimer = null;
+  $('accountSearch').addEventListener('input', function(){
+    clearTimeout(accountSearchTimer);
+    accountSearchTimer = setTimeout(function(){ accountsState.q = $('accountSearch').value.trim(); accountsState.page = 1; loadAccounts(); }, 260);
+  });
+  $('accountStatusFilter').addEventListener('change', function(){ accountsState.status = this.value; accountsState.page = 1; loadAccounts(); });
+  $('accountReset').addEventListener('click', function(){
+    $('accountSearch').value = ''; $('accountStatusFilter').value = '';
+    accountsState.q = ''; accountsState.status = ''; accountsState.page = 1; loadAccounts();
+  });
+  function openProductModal(acc, onSaved){
+    var info = acc.info || {};
+    var v = function(k, def){ var x = info[k]; return x === undefined || x === null ? def : x; };
+    var inp = function(label, key, def, type, step){
+      return '<div class="form-item"><label>' + label + '</label><input class="input" data-listing-field="' + key + '" type="' + (type || 'text') + '"' + (step ? ' step="' + step + '"' : '') + ' value="' + esc(v(key, def == null ? '' : def)) + '"/></div>';
+    };
+    var sel = function(label, key, opts, def){
+      var cur = String(v(key, def == null ? '' : def));
+      return '<div class="form-item"><label>' + label + '</label><select class="select" data-listing-field="' + key + '">' + opts.map(function(o){
+        var val = typeof o === 'object' ? o.value : o, text = typeof o === 'object' ? o.text : o;
+        return '<option value="' + esc(val) + '"' + (String(val) === cur ? ' selected' : '') + '>' + esc(text) + '</option>';
+      }).join('') + '</select></div>';
+    };
+    var sec = function(title){ return '<div class="form-hint" style="grid-column:1/-1;font-weight:800;color:#12305c;margin:8px 0 -4px;padding-top:10px;border-top:1px solid #e6edf7">' + title + '</div>'; };
+    var imgs = String(acc.images || '').split(/[\n,]+/).map(function(x){ return x.trim(); }).filter(Boolean).join('\n');
+    var body = '<form id="productForm" class="form-grid" autocomplete="off">' +
+      '<div class="form-item"><label>订单编号</label><input class="input" name="publishNo" value="' + esc(acc.publish_no || '') + '" placeholder="可自定义，如 A122201"/></div>' +
+      '<div class="form-item"><label>账号名称</label><input class="input" name="name" value="' + esc(acc.name) + '"/></div>' +
+      '<div class="form-item"><label>游戏</label><input class="input" name="game" value="' + esc(acc.game || '') + '" placeholder="如 三角洲行动"/></div>' +
+      '<div class="form-item"><label>状态</label><select class="select" name="status">' + ['在售','进行中','已完结'].map(function(r){ return '<option' + (acc.status === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-item"><label>租期（小时）</label><input class="input" name="hours" type="number" min="1" value="' + Number(acc.hours || 24) + '"/></div>' +
+      '<div class="form-item"><label>租金（元 / 租期）</label><input class="input" name="price" type="number" step="0.01" min="0" value="' + Number(acc.price || 0).toFixed(2) + '"/></div>' +
+      '<div class="form-item"><label>押金（元）</label><input class="input" name="deposit" type="number" step="0.01" min="0" value="' + Number(acc.deposit || 0).toFixed(2) + '"/></div>' +
+      '<div class="form-item"><label>游戏登录账号<em>*</em></label><input class="input" name="account" value="' + esc(acc.account || '') + '" placeholder="买家付款后可见"/></div>' +
+      '<div class="form-item"><label>游戏登录密码<em>*</em></label><input class="input" name="password" value="' + esc(acc.password || '') + '" placeholder="买家付款后可见"/></div>' +
+      '<div class="form-item full"><label>后台备注 / 驳回原因</label><input class="input" name="remark" value="' + esc(acc.remark || '') + '" placeholder="选填，仅后台可见"/></div>' +
+      sec('上架信息 · 账号基础信息') +
+      inp('流动资产总数（M）', 'total_assets', '', 'number', 'any') +
+      inp('纯币（M）', 'gold_coin', '0', 'number', 'any') +
+      inp('下赛季', 'renew_six_slots', '') +
+      inp('等级', 'level', '') +
+      inp('保险格数', 'insurance_slots', '') +
+      inp('体力等级', 'stamina', '') +
+      inp('负重等级', 'carry_weight', '') +
+      inp('洗消舱等级', 'decontamination', '') +
+      inp('潜水等级', 'diving_center', '') +
+      inp('段位', 'rank', '') +
+      inp('绝密KD', 'secret_kd', '', 'number', 'any') +
+      inp('纯币比例（35-55）', 'coin_rate', '', 'number', 'any') +
+      inp('封禁记录', 'ban_record', '无') +
+      inp('上号方式', 'login_method', '') +
+      inp('可辅助上号时间', 'online_time', '', 'text') +
+      sel('实名情况', 'realname_status', [{value:'',text:'--'},{value:'1',text:'是本人'},{value:'2',text:'不是本人（可协助）'},{value:'3',text:'不是本人（不可协助）'}], '') +
+      sel('游戏ID修改', 'game_id_modify', [{value:'1',text:'可修改'},{value:'2',text:'不可修改'}], '1') +
+      inp('上架说明', 'listing_channel', '') +
+      inp('出租天数', 'rental_period', '') +
+      '<div class="form-item full"><label>账号备注</label><textarea class="textarea" data-listing-field="notes" placeholder="选填">' + esc(v('notes', '')) + '</textarea></div>' +
+      sec('上架信息 · 皮肤信息') +
+      inp('近战武器（多个用逗号分隔）', 'knife_skin', '无') +
+      inp('干员皮肤（多个用逗号分隔）', 'gold_skin', '无') +
+      inp('武器皮肤（多个用逗号分隔）', 'red_skin', '无') +
+      sec('上架信息 · 额外物品信息（打包数量）') +
+      inp('AWM 子弹（发）', 'awm', '0', 'number', 'any') +
+      inp('巴雷特子弹（发）', 'blt', '0', 'number', 'any') +
+      inp('6头（个）', 'six_head', '0', 'number', 'any') +
+      inp('6甲（个）', 'six_armor', '0', 'number', 'any') +
+      inp('红蛋（组）', 'other_red_egg', '0', 'number', 'any') +
+      inp('咖啡豆（个）', 'coffee_bean', '0', 'number', 'any') +
+      inp('乌龟包（个）', 'turtle_pack', '0', 'number', 'any') +
+      inp('3×3 体验卡（天）', 'slot_9_trial_card', '0', 'number', 'any') +
+      sec('上架信息 · 账号图片') +
+      '<div class="form-item full"><label>账号图片（每行一个图片地址）</label><textarea class="textarea" name="images" placeholder="每行一个图片 URL">' + esc(imgs) + '</textarea></div>' +
+      '<div class="form-hint" style="grid-column:1/-1">当前状态：' + esc(acc.status) + '。待审核账号需补全登录账号与密码后才能上架。</div>' +
+      '</form>';
+    openModal({
+      title: '编辑订单 · ' + (acc.publish_no || ('#' + acc.id)) + ' · ' + acc.name,
+      body: body, wide: true, submitText: '保存修改',
+      onSubmit: function(){
+        var f = $('productForm');
+        var listing = {};
+        f.querySelectorAll('[data-listing-field]').forEach(function(el){
+          listing[el.getAttribute('data-listing-field')] = String(el.value || '').trim();
+        });
+        var cr = listing.coin_rate;
+        if (cr !== '' && (Number(cr) < 35 || Number(cr) > 55)) return Promise.reject(new Error('纯币比例需在 35-55 之间'));
+        var imageList = String(f.images.value || '').split(/[\n,]+/).map(function(x){ return x.trim(); }).filter(Boolean).join(',');
+        var data = {
+          publishNo: f.publishNo.value.trim(), game: f.game.value.trim(), status: f.status.value,
+          name: f.name.value.trim(), hours: Number(f.hours.value) || 24,
+          price: Number(f.price.value) || 0, deposit: Number(f.deposit.value) || 0,
+          account: f.account.value.trim(), password: f.password.value.trim(), remark: f.remark.value.trim(),
+          images: imageList, info: listing
+        };
+        if (!data.name) return Promise.reject(new Error('请输入账号名称'));
+        return api('/accounts/' + acc.id, { method: 'PUT', body: data })
+          .then(function(){ toast('账号信息已保存', 'ok'); closeModal(); if (onSaved) onSaved(); else loadAccounts(); });
+      }
+    });
+  }
+  /* ---------- 图片上传与预览 ---------- */
+  function uploadImageFile(file){
+    return new Promise(function(resolve, reject){
+      if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) return reject(new Error('仅支持 PNG / JPG / WebP / GIF 图片'));
+      if (file.size > 8 * 1024 * 1024) return reject(new Error('图片不能超过 8MB'));
+      var reader = new FileReader();
+      reader.onload = function(){
+        api('/upload', { method: 'POST', body: { filename: file.name, dataUrl: reader.result } })
+          .then(function(d){ resolve(d.url); }).catch(reject);
+      };
+      reader.onerror = function(){ reject(new Error('读取图片失败')); };
+      reader.readAsDataURL(file);
+    });
+  }
+  function updatePreview(root, key, url){
+    var box = root.querySelector('[data-preview-for="' + key + '"]');
+    if (!box) return;
+    if (url) { box.classList.remove('empty'); box.innerHTML = '<img src="' + esc(url) + '" alt="预览"/>'; }
+    else { box.classList.add('empty'); box.textContent = '暂无图片'; }
+  }
+  function bindImageFields(root){
+    root.querySelectorAll('[data-upload-for]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var key = btn.getAttribute('data-upload-for');
+        var fileInput = root.querySelector('[data-file-for="' + key + '"]');
+        if (fileInput) fileInput.click();
+      });
+    });
+    root.querySelectorAll('[data-file-for]').forEach(function(fi){
+      fi.addEventListener('change', function(){
+        var key = fi.getAttribute('data-file-for');
+        var file = fi.files && fi.files[0];
+        if (!file) return;
+        var btn = root.querySelector('[data-upload-for="' + key + '"]');
+        if (btn) { btn.disabled = true; btn.textContent = '上传中...'; }
+        uploadImageFile(file).then(function(url){
+          var input = root.querySelector('[name="' + key + '"]');
+          if (input) { input.value = url; updatePreview(root, key, url); }
+          toast('图片上传成功', 'ok');
+        }).catch(function(e){ toast(e.message, 'err'); }).finally(function(){
+          if (btn) { btn.disabled = false; btn.textContent = '上传图片'; }
+          fi.value = '';
+        });
+      });
+    });
+    root.querySelectorAll('.img-field-row input[name]').forEach(function(inp){
+      inp.addEventListener('input', function(){ updatePreview(root, inp.name, inp.value.trim()); });
+    });
+  }
+
+  /* ---------- 站点设置 ---------- */
+  var settingsData = null;
+  var SETTINGS_GROUPS = [
+    { title:'基础信息', sub:'后台名称、站点标题、SEO 描述与顶部滚动公告', full:true, fields:[
+      { k:'brand_name', label:'后台名称（侧边栏 / 登录页显示）', placeholder:'如：东来网络' },
+      { k:'site_title', label:'站点标题', placeholder:'显示在浏览器标题栏与搜索引擎标题' },
+      { k:'top_scroll_notices', label:'顶部滚动公告（每行一条，最多 20 条）', type:'textarea', placeholder:'每行一条，例如：东来网络全新升级，安全租号有保障' },
+      { k:'site_description', label:'站点描述（SEO 描述）', type:'textarea', full:true, placeholder:'用于搜索引擎描述' }
+    ]},
+    {"title":"网站页脚","full":true,"sub":"链接支持 / 开头的站内路径或 http(s) 地址。保存后刷新前台，电脑端和手机端同时生效。","fields":[{"k":"footer_logo","label":"页脚 Logo（留空沿用日间 Logo）","type":"image","placeholder":"","full":false},{"k":"footer_desc","label":"平台简介","type":"textarea","placeholder":"专业、安全、低价的游戏账号租赁平台。","full":true},{"k":"footer_guide","label":"平台指南标题","placeholder":"平台指南","full":false},{"k":"footer_links","label":"指南链接，每行一条，格式为 名称|地址","type":"textarea","placeholder":"首页|/\n租号大厅|/list\n常见问题|/common-problem\n平台公告|/platform-notice","full":true},{"k":"footer_business","label":"商务合作标题","placeholder":"商务合作","full":false},{"k":"footer_partners","label":"商务链接，每行一条，格式为 名称|地址","type":"textarea","placeholder":"关于{品牌}|/about","full":true},{"k":"footer_contact","label":"联系栏标题","placeholder":"联系我们","full":false},{"k":"footer_hotline","label":"热线标签","placeholder":"客服热线","full":false},{"k":"footer_tel","label":"热线号码（留空同步客服联系方式）","placeholder":"","full":false},{"k":"footer_wechat","label":"微信标签","placeholder":"客服微信","full":false},{"k":"footer_wx","label":"微信号（留空同步客服微信）","placeholder":"","full":false},{"k":"footer_company","label":"公司名称","placeholder":"","full":false},{"k":"footer_companyUrl","label":"公司链接","placeholder":"/problem/4","full":false},{"k":"footer_companyImage","label":"公司资质图片（公司链接使用 /problem/4，清空后保存恢复原图）","type":"image","full":true},{"k":"footer_copy","label":"版权文案","placeholder":"© 2026 {品牌} 版权所有","full":false},{"k":"footer_icp","label":"备案号","placeholder":"","full":false},{"k":"footer_icpUrl","label":"备案链接","placeholder":"https://beian.miit.gov.cn/","full":false},{"k":"footer_terms","label":"用户协议名称","placeholder":"用户协议","full":false},{"k":"footer_termsUrl","label":"协议链接","placeholder":"/agreement/user","full":false},{"k":"footer_privacy","label":"隐私政策名称","placeholder":"隐私政策","full":false},{"k":"footer_privacyUrl","label":"隐私链接","placeholder":"/agreement/privacy","full":false}]},
+    { title:'品牌 Logo', sub:'支持上传图片或填写本地图片地址', quick:'logo', fields:[
+      { k:'logo', label:'站点 Logo（日间）', type:'image' },
+      { k:'night_logo', label:'站点 Logo（夜间）', type:'image' },
+      { k:'pc_logo', label:'PC 端 Logo', type:'image' }
+    ]},
+    { title:'客服与联系方式', sub:'客服联系方式、微信、服务时间与客服二维码', fields:[
+      { k:'service_title', label:'客服窗口名称', placeholder:'东来网络' },
+      { k:'customer_service', label:'客服联系方式', placeholder:'如：QQ / 微信 / 电话' },
+      { k:'customer_service_wechat', label:'客服微信号', placeholder:'客服微信号' },
+      { k:'service_hours', label:'服务时间', placeholder:'如：9:00-24:00' },
+      { k:'service_qrcode', label:'客服二维码', type:'image' },
+      { k:'fighter_group_qrcode', label:'官方交流群二维码', type:'image' }
+    ]},
+    { title:'交易与押金二维码', sub:'撞车交易与押金支付二维码（日间 / 夜间）', fields:[
+      { k:'collision_trade_qrcode_day', label:'撞车交易二维码（日间）', type:'image' },
+      { k:'collision_trade_qrcode_night', label:'撞车交易二维码（夜间）', type:'image' },
+      { k:'store_player_deposit_qrcode_day', label:'押金二维码（日间）', type:'image' },
+      { k:'store_player_deposit_qrcode_night', label:'押金二维码（夜间）', type:'image' }
+    ]},
+    { title:'其他设置', sub:'购买账号手续费等补充说明', full:true, fields:[
+      { k:'purchase_account_fee', label:'购买账号手续费说明', type:'textarea', full:true, placeholder:'例如：购买账号收取 5% 手续费' }
+    ]}
+  ];
+  function renderSettingsForm(){
+    var s = settingsData || {};
+    if(!('footer_companyImage' in s)){
+      for(const group of SETTINGS_GROUPS)for(const f of group.fields)if(f.k.startsWith('footer_')&&s[f.k]==null)s[f.k]=f.placeholder||'';
+    }
+    $('settingsForm').innerHTML = SETTINGS_GROUPS.map(function(g){
+      var quick = g.quick === 'logo'
+        ? '<div class="logo-batch"><div class="logo-batch-info"><b>一键改所有 Logo</b><span>上传一张图片，同时替换日间、夜间、PC 端 Logo 并立即保存</span></div>' +
+          '<div class="form-actions"><input type="file" accept="image/*" id="batchLogoFile" class="hidden"/>' +
+          '<button type="button" class="btn btn-ghost btn-sm" id="syncLogoBtn" title="把当前日间 Logo 同步到夜间和 PC 端">用日间 Logo 同步全部</button>' +
+          '<button type="button" class="btn btn-gold btn-sm" id="batchLogoBtn">一键改所有 Logo</button></div></div>'
+        : '';
+      return '<div class="panel setting-panel' + (g.full ? ' full' : '') + '"><div class="panel-head"><div><h3 class="panel-title">' + g.title + '</h3><p class="panel-sub">' + g.sub + '</p></div></div><div class="panel-body">' + quick + '<div class="form-grid">' +
+        g.fields.map(function(f){
+          var val = s[f.k];
+          if(f.k==='footer_companyImage') val=localStorage.getItem('dl.pendingCompanyImage')??val; if(f.k==='service_title')val=val??localStorage.getItem('dl.serviceTitle')??'东来网络';
+          if (Array.isArray(val)) val = val.join('\n');
+          val = val == null ? '' : String(val);
+          var input;
+          if (f.type === 'textarea') {
+            input = '<textarea class="textarea" name="' + f.k + '" placeholder="' + esc(f.placeholder || '') + '" style="min-height:' + (f.k === 'top_scroll_notices' ? 86 : 72) + 'px">' + esc(val) + '</textarea>';
+          } else if (f.type === 'image') {
+            input = '<div class="img-field-row"><input class="input" name="' + f.k + '" value="' + esc(val) + '" placeholder="图片地址，如 /oss/uploads/..."/><button type="button" class="btn btn-ghost btn-sm" data-upload-for="' + f.k + '">上传图片</button><input type="file" accept="image/*" class="hidden" data-file-for="' + f.k + '"/></div>' +
+              '<div class="img-preview' + (val ? '' : ' empty') + '" data-preview-for="' + f.k + '">' + (val ? '<img src="' + esc(val) + '" alt="预览"/>' : '暂无图片') + '</div>';
+          } else {
+            input = '<input class="input" name="' + f.k + '" value="' + esc(val) + '" placeholder="' + esc(f.placeholder || '') + '"/>';
+          }
+          return '<div class="form-item' + (f.full || f.type === 'image' ? ' full' : '') + '"><label>' + f.label + '</label>' + input + '</div>';
+        }).join('') + '</div></div></div>';
+    }).join('');
+    bindImageFields($('settingsForm'));
+    const imageField=$('settingsForm').querySelector('[name="footer_companyImage"]');
+    imageField.readOnly=true;
+    imageField.placeholder='未上传时显示原图';
+    const clear=document.createElement('button');
+    clear.type='button';clear.className='btn btn-ghost btn-sm';clear.textContent='恢复原图';
+    clear.onclick=()=>{imageField.value='';updatePreview($('settingsForm'),'footer_companyImage','')};
+    imageField.parentElement.appendChild(clear);
+    bindLogoBatch();
+  }
+  function applyLogoToAll(url, saveNow){
+    var form = $('settingsForm');
+    if (!form) return Promise.resolve();
+    ['logo', 'night_logo', 'pc_logo'].forEach(function(k){
+      var input = form.querySelector('[name="' + k + '"]');
+      if (input) { input.value = url; updatePreview(form, k, url); }
+    });
+    if (!saveNow) return Promise.resolve();
+    return api('/settings', { method: 'PUT', body: { logo: url, night_logo: url, pc_logo: url } }).then(function(d){
+      if (settingsData) { settingsData.logo = d.logo; settingsData.night_logo = d.night_logo; settingsData.pc_logo = d.pc_logo; }
+      toast('已一键替换全部 Logo 并保存，刷新主站后生效', 'ok');
+    });
+  }
+  function bindLogoBatch(){
+    var form = $('settingsForm');
+    var btn = form.querySelector('#batchLogoBtn');
+    var file = form.querySelector('#batchLogoFile');
+    var syncBtn = form.querySelector('#syncLogoBtn');
+    if (btn && file) {
+      btn.addEventListener('click', function(){ file.click(); });
+      file.addEventListener('change', function(){
+        var f = file.files && file.files[0];
+        if (!f) return;
+        var old = btn.textContent;
+        btn.disabled = true; btn.textContent = '上传中...';
+        uploadImageFile(f).then(function(url){ return applyLogoToAll(url, true); })
+          .catch(function(e){ toast(e.message, 'err'); })
+          .finally(function(){ btn.disabled = false; btn.textContent = old; file.value = ''; });
+      });
+    }
+    if (syncBtn) {
+      syncBtn.addEventListener('click', function(){
+        var input = form.querySelector('[name="logo"]');
+        var url = input ? input.value.trim() : '';
+        if (!url) { toast('请先填写或上传日间 Logo 图片', 'err'); return; }
+        var old = syncBtn.textContent;
+        syncBtn.disabled = true; syncBtn.textContent = '同步中...';
+        applyLogoToAll(url, true).catch(function(e){ toast(e.message, 'err'); })
+          .finally(function(){ syncBtn.disabled = false; syncBtn.textContent = old; });
+      });
+    }
+  }
+  function applyBrandName(name){
+    var n = String(name || '').trim() || '东来网络';
+    var side = $('sideBrandName'); if (side) side.textContent = n;
+    var login = $('loginBrandName'); if (login) login.textContent = n + ' · 管理后台';
+    document.title = n + ' · 管理后台';
+  }
+  function syncBrandFromServer(){
+    api('/settings').then(function(d){ settingsData = d; applyBrandName(d.brand_name); }).catch(function(){});
+  }
+  function loadSettings(){
+    api('/settings').then(function(d){ settingsData = d; applyBrandName(d.brand_name); renderSettingsForm(); }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  $('settingsReload').addEventListener('click', function(){ loadSettings(); toast('已重新载入站点设置'); });
+  $('saveSettingsBtn').addEventListener('click', function(){
+    var form = $('settingsForm');
+    if (!form) return;
+    var payload = {};
+    SETTINGS_GROUPS.forEach(function(g){
+      g.fields.forEach(function(f){
+        var el = form.querySelector('[name="' + f.k + '"]');
+        if (!el) return;
+        if (f.k === 'top_scroll_notices') payload[f.k] = el.value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+        else payload[f.k] = el.value.trim();
+      });
+    });
+    if(form.querySelector('[data-upload-for="footer_companyImage"]:disabled'))return toast('请等待图片上传完成','err');
+    if(payload.footer_companyImage&&!/^\/admin-uploads\/[\w-]+\.(png|jpe?g|gif|webp)$/i.test(payload.footer_companyImage))return toast('请通过上传按钮选择公司资质图片','err');
+    if(payload.footer_companyImage&&payload.footer_companyUrl!=='/problem/4')return toast('使用资质图片时请将公司链接设为 /problem/4','err');
+    if (!payload.site_title) { toast('站点标题不能为空', 'err'); return; }
+    var btn = $('saveSettingsBtn'); btn.disabled = true; var old = btn.textContent; btn.textContent = '保存中...';
+    api('/settings', { method: 'PUT', body: payload }).then(function(d){
+      if('footer_companyImage' in d) localStorage.removeItem('dl.pendingCompanyImage');
+      else localStorage.setItem('dl.pendingCompanyImage',payload.footer_companyImage||'');
+      if(!('service_title' in d))localStorage.setItem('dl.serviceTitle',payload.service_title||'东来网络');else localStorage.removeItem('dl.serviceTitle');
+      settingsData = d;
+      applyBrandName(d.brand_name);
+      toast('站点设置已保存，刷新主站后生效', 'ok');
+    }).catch(function(e){ toast(e.message, 'err'); }).finally(function(){ btn.disabled = false; btn.textContent = old; });
+  });
+
+  /* ---------- 轮播图管理 ---------- */
+  var bannersState = { q: '', status: '', list: [] };
+  function loadBanners(){
+    api('/banners?q=' + encodeURIComponent(bannersState.q) + '&status=' + encodeURIComponent(bannersState.status)).then(function(d){
+      bannersState.list = d.list || [];
+      renderBanners();
+    }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  function renderBanners(){
+    var list = bannersState.list;
+    $('bannersBody').innerHTML = list.map(function(b){
+      return '<tr>' +
+        '<td><img class="banner-thumb" src="' + esc(b.image) + '" alt="' + esc(b.title) + '" onerror="this.style.opacity=.25"/></td>' +
+        '<td><div class="banner-title">' + esc(b.title) + '</div><div class="cell-sub">' + esc(b.remark || '—') + '</div></td>' +
+        '<td class="mono">' + (b.link ? esc(b.link) : '<span style="color:#9aa8bd;font-family:inherit">未设置</span>') + '</td>' +
+        '<td>' + (Number(b.sort) || 0) + '</td>' +
+        '<td><span class="badge ' + (b.status === '启用' ? 'b-green' : 'b-gray') + '">' + esc(b.status) + '</span></td>' +
+        '<td class="cell-sub" style="margin-top:0">' + fmtTime(b.created_at) + '</td>' +
+        '<td><div class="ops"><button class="link-btn" data-edit-banner="' + b.id + '">编辑</button><button class="link-btn" data-toggle-banner="' + b.id + '">' + (b.status === '启用' ? '停用' : '启用') + '</button><button class="link-btn danger" data-del-banner="' + b.id + '">删除</button></div></td>' +
+        '</tr>';
+    }).join('') || '<tr><td colspan="7"><div class="empty"><b>暂无轮播图</b>点击右上角「新增轮播图」添加首页轮播图</div></td></tr>';
+    $('bannersFooter').innerHTML = '<span>共 ' + list.length + ' 张轮播图，仅「启用」状态的轮播图会显示在离线主站首页</span><span>按排序值从小到大轮播</span>';
+    $('bannersBody').querySelectorAll('[data-edit-banner]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var b = bannersState.list.find(function(x){ return x.id === Number(btn.getAttribute('data-edit-banner')); });
+        if (b) openBannerModal(b);
+      });
+    });
+    $('bannersBody').querySelectorAll('[data-toggle-banner]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var b = bannersState.list.find(function(x){ return x.id === Number(btn.getAttribute('data-toggle-banner')); });
+        if (!b) return;
+        var next = b.status === '启用' ? '停用' : '启用';
+        api('/banners/' + b.id, { method: 'PUT', body: { status: next } }).then(function(){
+          toast('轮播图已' + next, 'ok'); loadBanners();
+        }).catch(function(e){ toast(e.message, 'err'); });
+      });
+    });
+    $('bannersBody').querySelectorAll('[data-del-banner]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var b = bannersState.list.find(function(x){ return x.id === Number(btn.getAttribute('data-del-banner')); });
+        if (b) confirmDialog('删除轮播图', '确定要删除轮播图「' + esc(b.title) + '」吗？删除后不可恢复。', function(){
+          api('/banners/' + b.id, { method: 'DELETE' }).then(function(){ toast('轮播图已删除', 'ok'); loadBanners(); }).catch(function(e){ toast(e.message, 'err'); });
+        });
+      });
+    });
+  }
+  var bannerSearchTimer = null;
+  $('bannerSearch').addEventListener('input', function(){
+    clearTimeout(bannerSearchTimer);
+    bannerSearchTimer = setTimeout(function(){ bannersState.q = $('bannerSearch').value.trim(); loadBanners(); }, 260);
+  });
+  $('bannerStatusFilter').addEventListener('change', function(){ bannersState.status = this.value; loadBanners(); });
+  $('bannerReset').addEventListener('click', function(){
+    $('bannerSearch').value = ''; $('bannerStatusFilter').value = '';
+    bannersState.q = ''; bannersState.status = ''; loadBanners();
+  });
+  $('addBannerBtn').addEventListener('click', function(){ openBannerModal(); });
+  function openBannerModal(banner){
+    var isEdit = !!banner;
+    var maxSort = bannersState.list.reduce(function(m, x){ return Math.max(m, Number(x.sort) || 0); }, 0);
+    var b = banner || { title:'', image:'', link:'', sort: maxSort + 1, status:'启用', remark:'' };
+    var body = '<form id="bannerForm" class="form-grid" autocomplete="off">' +
+      '<div class="form-item full"><label>轮播图标题<em>*</em></label><input class="input" name="title" value="' + esc(b.title) + '" placeholder="用于后台识别，如：东来开放撞车业务了" required/></div>' +
+      '<div class="form-item full"><label>轮播图片<em>*</em></label><div class="img-field-row"><input class="input" name="image" value="' + esc(b.image) + '" placeholder="上传图片或填写图片地址"/><button type="button" class="btn btn-ghost btn-sm" data-upload-for="image">上传图片</button><input type="file" accept="image/*" class="hidden" data-file-for="image"/></div><div class="img-preview' + (b.image ? '' : ' empty') + '" data-preview-for="image">' + (b.image ? '<img src="' + esc(b.image) + '" alt="预览"/>' : '暂无图片') + '</div><div class="form-hint">建议尺寸 1920×480 或 16:4 比例，支持 PNG / JPG / WebP / GIF，最大 8MB</div></div>' +
+      '<div class="form-item"><label>跳转链接<em>*</em></label><input class="input" name="link" value="' + esc(b.link) + '" placeholder="如：/collision-service/sell" required/></div>' +
+      '<div class="form-item"><label>排序（数字越小越靠前）</label><input class="input" name="sort" type="number" value="' + (Number(b.sort) || 0) + '"/></div>' +
+      '<div class="form-item"><label>状态</label><select class="select" name="status"><option' + (b.status === '启用' ? ' selected' : '') + '>启用</option><option' + (b.status === '停用' ? ' selected' : '') + '>停用</option></select></div>' +
+      '<div class="form-item"><label>备注</label><input class="input" name="remark" value="' + esc(b.remark || '') + '" placeholder="选填，仅后台可见"/></div>' +
+      '</form>';
+    openModal({
+      title: isEdit ? '编辑轮播图 · #' + b.id : '新增轮播图',
+      body: body, wide: true, submitText: isEdit ? '保存修改' : '创建轮播图',
+      onMount: function(){ bindImageFields($('bannerForm')); },
+      onSubmit: function(){
+        var f = $('bannerForm');
+        var data = {
+          title: f.title.value.trim(), image: f.image.value.trim(), link: f.link.value.trim(),
+          sort: Number(f.sort.value) || 0, status: f.status.value, remark: f.remark.value.trim()
+        };
+        if (!data.title) return Promise.reject(new Error('请输入轮播图标题'));
+        if (!data.image) return Promise.reject(new Error('请上传轮播图片或填写图片地址'));
+        if (!data.link) return Promise.reject(new Error('请输入跳转链接（留空时主站不会显示该轮播图）'));
+        var req = isEdit ? api('/banners/' + b.id, { method: 'PUT', body: data }) : api('/banners', { method: 'POST', body: data });
+        return req.then(function(){ toast(isEdit ? '轮播图已更新' : '轮播图创建成功', 'ok'); closeModal(); loadBanners(); });
+      }
+    });
+  }
+
+  /* ---------- 弹窗 ---------- */
+  var modalSubmitHandler = null;
+  function openModal(opts){
+    closeModal();
+    var mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    mask.innerHTML = '<div class="modal' + (opts.wide ? ' wide' : opts.small ? ' small' : '') + '" role="dialog" aria-modal="true">' +
+      '<div class="modal-head"><h3 class="modal-title">' + esc(opts.title) + '</h3><button class="modal-close" type="button" aria-label="关闭">×</button></div>' +
+      '<div class="modal-body">' + (opts.body || '') + '</div>' +
+      '<div class="modal-foot"><div class="modal-err" id="modalErr"></div>' +
+      (opts.hideCancel ? '' : '<button class="btn btn-ghost" type="button" data-modal-cancel>取消</button>') +
+      (opts.onSubmit ? '<button class="btn btn-primary" type="button" id="modalSubmit">' + esc(opts.submitText || '确定') + '</button>' : '') +
+      '</div></div>';
+    $('modalRoot').appendChild(mask);
+    mask.addEventListener('mousedown', function(e){ if (e.target === mask) closeModal(); });
+    mask.querySelector('.modal-close').addEventListener('click', closeModal);
+    var cancel = mask.querySelector('[data-modal-cancel]');
+    if (cancel) cancel.addEventListener('click', closeModal);
+    modalSubmitHandler = opts.onSubmit || null;
+    if (opts.onMount) opts.onMount();
+    var submitBtn = mask.querySelector('#modalSubmit');
+    if (submitBtn) {
+      submitBtn.addEventListener('click', function(){
+        if (!modalSubmitHandler) return;
+        var errEl = $('modalErr'); errEl.textContent = '';
+        submitBtn.disabled = true; var old = submitBtn.textContent; submitBtn.textContent = '保存中...';
+        Promise.resolve().then(function(){ return modalSubmitHandler(); }).catch(function(e){
+          errEl.textContent = e.message || '操作失败';
+        }).finally(function(){ submitBtn.disabled = false; submitBtn.textContent = old; });
+      });
+    }
+    var first = mask.querySelector('input:not([readonly]),select,textarea');
+    if (first) setTimeout(function(){ try{ first.focus(); }catch(e){} }, 30);
+  }
+  function closeModal(){
+    $('modalRoot').innerHTML = '';
+    modalSubmitHandler = null;
+  }
+  function confirmDialog(title, text, onConfirm){
+    openModal({
+      title: title, small: true, submitText: '确认删除',
+      body: '<div style="padding:4px 0 12px;line-height:1.9;color:#45536d">' + text + '</div>',
+      onSubmit: function(){ return Promise.resolve(onConfirm()).then(function(){ closeModal(); }); }
+    });
+  }
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeModal(); });
+
+  /* ---------- 头像库 ---------- */
+  function bindAvatarUpload(){
+    var btn = $('uploadAvatarBtn'), file = $('avatarFile');
+    if (!btn || !file || btn.dataset.bound === '1') return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', function(){ file.click(); });
+    file.addEventListener('change', function(){
+      var files = Array.prototype.slice.call(file.files || []);
+      if (!files.length) return;
+      var done = 0;
+      var next = function(){
+        if (!files.length) { toast('已上传 ' + done + ' 张头像', 'ok'); file.value = ''; loadAvatars(); return; }
+        var f = files.shift();
+        if (!/^image\/(png|jpe?g|webp|gif)$/i.test(f.type)) { next(); return; }
+        if (f.size > 8 * 1024 * 1024) { toast(f.name + ' 超过 8MB，已跳过', 'err'); next(); return; }
+        var reader = new FileReader();
+        reader.onload = function(){
+          api('/default-images', { method: 'POST', body: { kind: 'avatar', filename: f.name, dataUrl: reader.result } })
+            .then(function(){ done += 1; next(); })
+            .catch(function(e){ toast(e.message, 'err'); next(); });
+        };
+        reader.onerror = function(){ toast('读取图片失败：' + f.name, 'err'); next(); };
+        reader.readAsDataURL(f);
+      };
+      next();
+    });
+  }
+  function loadAvatars(){
+    bindAvatarUpload();
+    var grid = $('avatarsGrid');
+    api('/default-images?kind=avatar').then(function(d){
+      var list = (d && d.list) || [];
+      var sub = $('avatarsSub');
+      if (sub) sub.textContent = '共 ' + list.length + ' 张头像，前台缺图订单会随机调用';
+      if (!grid) return;
+      if (!list.length) {
+        grid.innerHTML = '<div style="padding:24px;color:#8a96ad;font-size:13px">暂无头像，请点击右上角「上传头像」</div>';
+        return;
+      }
+      grid.innerHTML = list.map(function(img){
+        return '<div style="border:1.5px solid #e6ebf5;border-radius:14px;overflow:hidden;background:#fff">'
+          + '<div style="height:150px;background:#f7f9fc;display:flex;align-items:center;justify-content:center;overflow:hidden">'
+          + '<img src="' + esc(img.url) + '" alt="头像" style="width:100%;height:100%;object-fit:cover"/></div>'
+          + '<div style="padding:8px 10px 10px">'
+          + '<div style="font-size:11px;color:#95a2b8">ID ' + esc(img.id) + ' · ' + esc(fmtTime(img.created_at)) + '</div>'
+          + '<button class="btn btn-ghost btn-sm" type="button" data-avatar-del="' + esc(img.id) + '" style="margin-top:8px;width:100%">删除</button>'
+          + '</div></div>';
+      }).join('');
+      grid.querySelectorAll('[data-avatar-del]').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          var id = btn.getAttribute('data-avatar-del');
+          confirmDialog('删除头像', '确定删除该头像吗？前台将不再随机展示这张图片。', function(){
+            return api('/default-images/' + encodeURIComponent(id), { method: 'DELETE' }).then(function(){
+              toast('头像已删除', 'ok');
+              loadAvatars();
+            });
+          });
+        });
+      });
+    }).catch(function(e){
+      if (grid) grid.innerHTML = '<div style="padding:24px;color:#d4380d;font-size:13px">' + esc(e.message) + '</div>';
+    });
+    var reload = $('reloadAvatarsBtn');
+    if (reload && reload.dataset.bound !== '1') { reload.dataset.bound = '1'; reload.addEventListener('click', loadAvatars); }
+  }
+
+  /* ---------- 默认图片管理 ---------- */
+  function loadDefaultImages(){
+    api('/default-images').then(function(d){
+      var list = (d && d.list) || [];
+      var sub = $('defaultImagesSub');
+      if (sub) sub.textContent = '共 ' + list.length + ' 张图片' + (d && d.default_id ? '，当前默认图片 ID：' + d.default_id : '');
+      var grid = $('defaultImagesGrid');
+      if (!grid) return;
+      if (!list.length) {
+        grid.innerHTML = '<div style="padding:24px;color:#8a96ad;font-size:13px">暂无默认图片，请点击右上角「上传默认图片」</div>';
+        return;
+      }
+      grid.innerHTML = list.map(function(img){
+        var isDef = Number(img.is_default) === 1 || Number(img.id) === Number(d && d.default_id);
+        var sizeText = img.size ? Math.max(1, Math.round(Number(img.size) / 1024)) + 'KB' : '';
+        return '<div style="border:1.5px solid ' + (isDef ? '#22a06b' : '#e6ebf5') + ';border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 4px 14px rgba(24,39,75,.04)">'
+          + '<div style="height:158px;background:#f7f9fc;display:flex;align-items:center;justify-content:center;overflow:hidden">'
+          + '<img src="' + esc(img.url) + '" alt="默认图片" style="width:100%;height:100%;object-fit:cover"/>'
+          + '</div>'
+          + '<div style="padding:10px 12px 12px">'
+          + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'
+          + '<span style="font-size:12px;color:#5a6b8c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(img.filename || '') + '">' + esc(img.filename || ('图片 #' + img.id)) + '</span>'
+          + (isDef ? '<span style="flex:none;background:#e8f7ef;color:#1b8a5a;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:700">当前默认</span>' : '')
+          + '</div>'
+          + '<div style="font-size:11px;color:#95a2b8;margin-top:5px">ID ' + esc(img.id) + ' · ' + esc(fmtTime(img.created_at)) + (sizeText ? ' · ' + sizeText : '') + '</div>'
+          + '<div style="display:flex;gap:8px;margin-top:10px">'
+          + (isDef ? '' : '<button class="btn btn-primary btn-sm" type="button" data-default-set="' + esc(img.id) + '">设为默认</button>')
+          + '<button class="btn btn-ghost btn-sm" type="button" data-default-del="' + esc(img.id) + '">删除</button>'
+          + '</div></div></div>';
+      }).join('');
+      grid.querySelectorAll('[data-default-set]').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          var id = btn.getAttribute('data-default-set');
+          btn.disabled = true;
+          api('/default-images/' + encodeURIComponent(id) + '/default', { method: 'POST' }).then(function(){
+            toast('已设为默认图片', 'ok');
+            loadDefaultImages();
+          }).catch(function(e){ btn.disabled = false; toast(e.message, 'err'); });
+        });
+      });
+      grid.querySelectorAll('[data-default-del]').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          var id = btn.getAttribute('data-default-del');
+          confirmDialog('删除默认图片', '确定删除图片 ID ' + esc(id) + ' 吗？删除当前默认图片后会自动切换到其他图片。', function(){
+            return api('/default-images/' + encodeURIComponent(id), { method: 'DELETE' }).then(function(){
+              toast('默认图片已删除', 'ok');
+              loadDefaultImages();
+            }).catch(function(e){ toast(e.message, 'err'); throw e; });
+          });
+        });
+      });
+    }).catch(function(e){ toast(e.message, 'err'); });
+  }
+  function uploadDefaultImage(file){
+    return new Promise(function(resolve, reject){
+      if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) return reject(new Error('仅支持 PNG / JPG / WebP / GIF 图片'));
+      if (file.size > 8 * 1024 * 1024) return reject(new Error('图片不能超过 8MB'));
+      var reader = new FileReader();
+      reader.onload = function(){
+        api('/default-images', { method: 'POST', body: { filename: file.name, dataUrl: reader.result, setDefault: true } })
+          .then(function(d){ resolve(d); }).catch(reject);
+      };
+      reader.onerror = function(){ reject(new Error('读取图片失败')); };
+      reader.readAsDataURL(file);
+    });
+  }
+  (function bindDefaultImageEvents(){
+    var uploadBtn = $('uploadDefaultImageBtn');
+    var fileInput = $('defaultImageFile');
+    var reloadBtn = $('reloadDefaultImagesBtn');
+    if (uploadBtn && fileInput) {
+      uploadBtn.addEventListener('click', function(){ fileInput.click(); });
+      fileInput.addEventListener('change', function(){
+        var file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        uploadBtn.disabled = true;
+        var oldText = uploadBtn.textContent;
+        uploadBtn.textContent = '上传中...';
+        uploadDefaultImage(file).then(function(d){
+          toast('默认图片上传成功' + (d && d.id ? '（ID ' + d.id + '）' : ''), 'ok');
+          loadDefaultImages();
+        }).catch(function(e){ toast(e.message, 'err'); }).finally(function(){
+          uploadBtn.disabled = false;
+          uploadBtn.textContent = oldText;
+          fileInput.value = '';
+        });
+      });
+    }
+    if (reloadBtn) reloadBtn.addEventListener('click', function(){ loadDefaultImages(); });
+  })();
+
+  (function bindFaceGroupQr(){
+    var img = $('faceQrPreview');
+    var btn = $('faceQrUploadBtn');
+    var file = $('faceQrFile');
+    var hint = $('faceQrHint');
+    if (!img || !btn || !file) return;
+    function load(){
+      api('/face-group-qr').then(function(d){
+        if (d && d.url) { img.src = d.url + '?t=' + Date.now(); img.style.display = 'block'; if (hint) hint.textContent = '当前二维码已生效，群内点击「解人脸」会自动发送'; }
+        else { img.style.display = 'none'; if (hint) hint.textContent = '尚未上传二维码，群内点击「解人脸」仅发送文字说明'; }
+      }).catch(function(){});
+    }
+    btn.addEventListener('click', function(){ file.click(); });
+    file.addEventListener('change', function(){
+      var f = file.files && file.files[0];
+      if (!f) return;
+      if (!/^image\/(png|jpe?g|webp|gif)$/i.test(f.type)) { toast('仅支持 PNG / JPG / WebP / GIF 图片', 'err'); return; }
+      if (f.size > 8 * 1024 * 1024) { toast('图片不能超过 8MB', 'err'); return; }
+      var reader = new FileReader();
+      reader.onload = function(){
+        btn.disabled = true;
+        var old = btn.textContent;
+        btn.textContent = '上传中...';
+        api('/face-group-qr', { method: 'POST', body: { dataUrl: reader.result } }).then(function(){
+          toast('解人脸群二维码已更新', 'ok');
+          load();
+        }).catch(function(e){ toast(e.message, 'err'); }).finally(function(){
+          btn.disabled = false;
+          btn.textContent = old;
+          file.value = '';
+        });
+      };
+      reader.onerror = function(){ toast('读取图片失败', 'err'); };
+      reader.readAsDataURL(f);
+    });
+    load();
+  })();
+
+  /* ---------- 启动 ---------- */
+  function readSiteToken(){
+    var raw = '';
+    try { raw = localStorage.getItem('token') || ''; } catch(e) {}
+    if (!raw) return '';
+    try {
+      var o = JSON.parse(raw);
+      if (typeof o === 'string') return o.trim();
+      if (o && typeof o === 'object') return String(o.token || o.access_token || o.siteAuthToken || '').trim();
+      return String(raw).trim();
+    } catch(e) { return String(raw).replace(/^"+|"+$/g, '').trim(); }
+  }
+  function trySiteLogin(){
+    var siteToken = readSiteToken();
+    if (!siteToken) { showLogin(); return; }
+    token = siteToken;
+    api('/me').then(function(){ showApp(); }).catch(function(){ token = ''; showLogin(); });
+  }
+  if (token) {
+    api('/me').then(function(){ showApp(); }).catch(function(){
+      token = '';
+      try { localStorage.removeItem(TOKEN_KEY); } catch(e) {}
+      trySiteLogin();
+    });
+  } else {
+    trySiteLogin();
+  }
+})();
+</script>
+</body>
+</html>

@@ -294,6 +294,18 @@ function createStore(rootDir) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_media_images_kind ON media_images(kind);
+    CREATE TABLE IF NOT EXISTS qq_groups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code TEXT NOT NULL DEFAULT '',
+      link TEXT NOT NULL DEFAULT '',
+      filename TEXT NOT NULL DEFAULT '',
+      mime TEXT NOT NULL DEFAULT 'image/png',
+      size INTEGER NOT NULL DEFAULT 0,
+      data TEXT NOT NULL DEFAULT '',
+      sort INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_qq_groups_code ON qq_groups(code);
   `);
 
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -409,6 +421,61 @@ function createStore(rootDir) {
       }
       return { ok: true, id: row.id };
     });
+  }
+
+  /* ---------- QQ群（后台手动上传：图片 + 对应链接 + 链接编号） ---------- */
+  function listQqGroups() {
+    return all('SELECT id,code,link,filename,mime,size,sort,created_at FROM qq_groups ORDER BY sort ASC, id DESC');
+  }
+  function getQqGroup(id, withData) {
+    const row = get('SELECT * FROM qq_groups WHERE id=?', Number(id) || 0);
+    if (!row) return null;
+    if (withData) return row;
+    const out = { ...row };
+    delete out.data;
+    return out;
+  }
+  function addQqGroup(entry) {
+    const e = entry || {};
+    const code = String(e.code || '').trim();
+    const link = String(e.link || '').trim();
+    const data = String(e.data || '').trim();
+    if (!code) return { ok: false, msg: '请填写链接编号' };
+    if (!link) return { ok: false, msg: '请填写链接' };
+    if (!data) return { ok: false, msg: '请上传图片' };
+    if (get('SELECT id FROM qq_groups WHERE code=?', code)) return { ok: false, msg: '链接编号已存在：' + code };
+    try {
+      return tx(() => {
+        const r = run('INSERT INTO qq_groups(code,link,filename,mime,size,data,sort,created_at) VALUES(?,?,?,?,?,?,?,?)',
+          code, link, String(e.filename || '').trim().slice(0, 120), String(e.mime || 'image/png').trim() || 'image/png',
+          Math.floor(data.length * 3 / 4), data, 0, nowStr());
+        return { ok: true, id: Number(r.lastInsertRowid) || 0 };
+      });
+    } catch (err) {
+      return { ok: false, msg: '保存失败：' + (err && err.message ? err.message : '未知错误') };
+    }
+  }
+  function updateQqGroup(id, patchData) {
+    const row = get('SELECT * FROM qq_groups WHERE id=?', Number(id) || 0);
+    if (!row) return { ok: false, msg: '记录不存在' };
+    const p = patchData || {};
+    const code = String(p.code == null ? row.code : p.code).trim();
+    const link = String(p.link == null ? row.link : p.link).trim();
+    if (!code) return { ok: false, msg: '请填写链接编号' };
+    if (!link) return { ok: false, msg: '请填写链接' };
+    if (get('SELECT id FROM qq_groups WHERE code=? AND id<>?', code, row.id)) return { ok: false, msg: '链接编号已存在：' + code };
+    try {
+      run('UPDATE qq_groups SET code=?, link=? WHERE id=?', code, link, row.id);
+      return { ok: true, id: row.id };
+    } catch (err) {
+      return { ok: false, msg: '保存失败：' + (err && err.message ? err.message : '未知错误') };
+    }
+  }
+  function deleteQqGroup(id) {
+    const row = get('SELECT id FROM qq_groups WHERE id=?', Number(id) || 0);
+    if (!row) return { ok: false, msg: '记录不存在' };
+    run('DELETE FROM qq_groups WHERE id=?', row.id);
+    return { ok: true, id: row.id };
   }
 
   function audit(action, target, detail) {
@@ -2401,6 +2468,7 @@ function createStore(rootDir) {
     isRealnameVerified, maskIdcard, myAuthData, userProfileData, markRealnameVerified, idcardUsedByOther,
     saveProduct, ensureProductQr, listActiveProducts, getProductById, toProduct, parsePayload, cleanInfo, parseHours, myProducts, favCount, isFav,
     listMediaImages, getMediaImage, getDefaultMediaImage, defaultAccountImageUrl, addMediaImage, setDefaultMediaImage, deleteMediaImage,
+    listQqGroups, getQqGroup, addQqGroup, updateQqGroup, deleteQqGroup,
     getProductListingFee, payProductListing, ensureListingFeeRow,
     orderPreview, createOrder, scanPurchase, payOrder, confirmManualPay, cancelOrder, completeOrder, refundOrder, orderDetail, listOrders, refreshOrderStates,
     holdRent, frozenOrders, requestCompletion, walletLogs, engagementOf, safeParse,

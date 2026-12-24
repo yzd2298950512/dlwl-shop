@@ -1102,6 +1102,51 @@ function createAdminServer(rootDir, store, imHub) {
       return true;
     }
 
+    /* QQ群管理：图片 + 对应链接 + 链接编号 */
+    if (p === '/qq-groups' && method === 'GET') {
+      const list = store.listQqGroups().map((x) => Object.assign({}, x, { url: '/qq-group-images/' + x.id }));
+      ok(res, { list });
+      return true;
+    }
+    if (p === '/qq-groups' && method === 'POST') {
+      const b = await readBody(req);
+      const code = String(b.code || '').trim().slice(0, 40);
+      const link = String(b.link || '').trim().slice(0, 500);
+      if (!code) { fail(res, '请填写链接编号'); return true; }
+      if (!/^https?:\/\/\S+$/i.test(link)) { fail(res, '请填写以 http:// 或 https:// 开头的链接'); return true; }
+      const dataUrl = String(b.dataUrl || '');
+      const mm = dataUrl.match(/^data:image\/(png|jpe?g|webp|gif);base64,([\s\S]+)$/i);
+      if (!mm) { fail(res, '仅支持 PNG / JPG / WebP / GIF 图片'); return true; }
+      const ext = mm[1].toLowerCase() === 'jpeg' ? 'jpg' : mm[1].toLowerCase();
+      const mime = 'image/' + (mm[1].toLowerCase() === 'jpeg' ? 'jpeg' : mm[1].toLowerCase());
+      const b64 = mm[2].replace(/\s+/g, '');
+      const buf = Buffer.from(b64, 'base64');
+      if (!buf.length) { fail(res, '图片内容为空'); return true; }
+      if (buf.length > 8 * 1024 * 1024) { fail(res, '图片不能超过 8MB'); return true; }
+      const filename = String(b.filename || ('qq-group.' + ext)).trim().slice(0, 120) || ('qq-group.' + ext);
+      const r = store.addQqGroup({ code, link, filename, mime, data: b64 });
+      if (!r.ok) { fail(res, r.msg); return true; }
+      store.audit('上传QQ群', '编号 ' + code + '（ID ' + r.id + '）', '图片 + 链接 ' + link);
+      ok(res, { id: r.id, url: '/qq-group-images/' + r.id, code, link });
+      return true;
+    }
+    const qgm = p.match(/^\/qq-groups\/(\d+)$/);
+    if (qgm && method === 'POST') {
+      const b = await readBody(req);
+      const r = store.updateQqGroup(Number(qgm[1]), { code: b.code, link: b.link });
+      if (!r.ok) { fail(res, r.msg); return true; }
+      store.audit('修改QQ群', 'ID ' + r.id, '链接编号/链接更新');
+      ok(res, { id: r.id });
+      return true;
+    }
+    if (qgm && method === 'DELETE') {
+      const r = store.deleteQqGroup(Number(qgm[1]));
+      if (!r.ok) { fail(res, r.msg); return true; }
+      store.audit('删除QQ群', 'ID ' + r.id, '');
+      ok(res, { id: r.id });
+      return true;
+    }
+
     if (p === '/upload' && method === 'POST') {
       const b = await readBody(req);
       const dataUrl = String(b.dataUrl || '');

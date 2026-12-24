@@ -228,13 +228,13 @@ function createImHub(store) {
       const no = product.publish_no || ('#' + product.id);
       s = createSessionRow({ type: 'group', kind: 'product', title: '订单群 · ' + no, product_id: product.id });
       if (product.user_id) addMember(s.id, product.user_id, 'seller');
-      if (admin) addMember(s.id, admin.id, 'csr');
+      addGroupAdmins(s.id);
       insertMessage(s.id, admin ? admin.id : 0, 'default', '订单群已创建（发布编号 ' + no + '），买家下单后会自动拉入本群，买卖双方可在此沟通租赁事宜。');
       raw.run('UPDATE im_sessions SET last_msg_at=? WHERE id=?', nowSec(), s.id);
       s = getSession(s.id);
     } else {
       if (product.user_id) addMember(s.id, product.user_id, 'seller');
-      if (admin) addMember(s.id, admin.id, 'csr');
+      addGroupAdmins(s.id);
     }
     return s;
   }
@@ -249,7 +249,7 @@ function createImHub(store) {
       s = createSessionRow({ type: 'group', kind: 'order', title: '订单群 · ' + handoverOrderInfo(order).no, order_id: order.id, order_no: order.order_no || '', product_id: order.product_id || 0 });
       if (order.seller_user_id) addMember(s.id, order.seller_user_id, 'seller');
       if (order.user_id) addMember(s.id, order.user_id, 'buyer');
-      if (admin) addMember(s.id, admin.id, 'csr');
+      addGroupAdmins(s.id);
       insertMessage(s.id, admin ? admin.id : 0, 'default', '订单群已创建，订单号 ' + (order.order_no || order.id) + '，买家已加入群聊，买卖双方可在此沟通租赁事宜。');
       raw.run('UPDATE im_sessions SET last_msg_at=? WHERE id=?', nowSec(), s.id);
       s = getSession(s.id);
@@ -259,7 +259,7 @@ function createImHub(store) {
       Number(order.id) || 0, order.order_no || '', '订单群 · ' + handoverOrderInfo(order).no, nowStr(), s.id);
     const buyerAdded = order.user_id ? addMember(s.id, order.user_id, 'buyer') : false;
     const sellerAdded = order.seller_user_id ? addMember(s.id, order.seller_user_id, 'seller') : false;
-    if (admin) addMember(s.id, admin.id, 'csr');
+    addGroupAdmins(s.id);
     if (buyerAdded || sellerAdded) {
       const buyer = order.user_id ? getUser(order.user_id) : null;
       const who = buyerAdded && buyer ? '买家「' + (buyer.nickname || '用户') + '」' : '关联用户';
@@ -294,12 +294,27 @@ function createImHub(store) {
     const completed = Number(order.state) === 3 || Number(order.order_status) === 3;
     return { publish_no: publishNo, no, amount, completed, title: no + '  ' + amount + '（' + (completed ? '已完结' : '未完结') + '）' };
   }
+
   function adminRowsAll() {
-    const rows = raw.all('SELECT * FROM users WHERE is_admin=1 ORDER BY id ASC');
-    if (rows.length) return rows;
-    const a = adminRow();
-    return a ? [a] : [];
+    return raw.all("SELECT * FROM users WHERE is_admin=1 AND role='超级管理员' AND status='正常' ORDER BY id");
   }
+  function addGroupAdmins(id) {
+    let changed = false;
+    for (const a of adminRowsAll()) {
+      if (addMember(id, a.id, 'csr')) {
+        changed = true;
+        sendToUser(a.id, {a:'reload_session_list',data:{}});
+      }
+    }
+    return changed;
+  }
+  function syncGroupAdmins(userId = 0) {
+    for (const a of adminRowsAll()) {
+      if (userId && Number(a.id) !== Number(userId)) continue;
+      raw.run("INSERT OR IGNORE INTO im_members(session_id,user_id,role,last_read_id,hidden,joined_at) SELECT s.id,?,'csr',0,0,? FROM im_sessions s WHERE s.type='group' AND s.kind IN ('product','order','handover') AND NOT EXISTS (SELECT 1 FROM im_members m WHERE m.session_id=s.id AND m.user_id=?)", a.id, nowSec(), a.id);
+    }
+  }
+  syncGroupAdmins();
   function ensureHandoverGroup(order, actor) {
     if (!order) return null;
     const admin = platformSuperAdmin();
@@ -312,7 +327,7 @@ function createImHub(store) {
       if (order.user_id) addMember(s.id, order.user_id, 'buyer');
       if (order.seller_user_id) addMember(s.id, order.seller_user_id, 'seller');
       if (actor && actor.id) addMember(s.id, actor.id, 'user');
-      if (admin) addMember(s.id, admin.id, 'csr');
+      addGroupAdmins(s.id);
       const msg = insertMessage(s.id, admin ? admin.id : 0, 'default', '上号对接群已创建（' + info.no + '  ' + info.amount + '），已分配平台客服，请在此对接上号。');
       raw.run('UPDATE im_sessions SET last_msg_at=? WHERE id=?', nowSec(), s.id);
       s = getSession(s.id);
@@ -325,7 +340,7 @@ function createImHub(store) {
     if (order.user_id) added = addMember(s.id, order.user_id, 'buyer') || added;
     if (order.seller_user_id) added = addMember(s.id, order.seller_user_id, 'seller') || added;
     if (actor && actor.id) added = addMember(s.id, actor.id, 'user') || added;
-    if (admin) added = addMember(s.id, admin.id, 'csr') || added;
+    added = addGroupAdmins(s.id) || added;
     s = getSession(s.id);
     if (added) {
       for (const m of membersOf(s.id)) sendToUser(m.user_id, { a: 'reload_session_list', data: {} });
@@ -345,6 +360,7 @@ function createImHub(store) {
   }
   function ensureSessionsForUser(user) {
     if (!user) return;
+    if (Number(user.is_admin) === 1) syncGroupAdmins(user.id);
     if (Number(user.is_admin) !== 1) ensureServiceSession(user);
     try {
       const prods = raw.all('SELECT * FROM products WHERE user_id=? ORDER BY id DESC LIMIT 100', user.id);

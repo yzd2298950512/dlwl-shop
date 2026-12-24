@@ -485,12 +485,31 @@ function offlineAdminApi(req, method, apiPath, body) {
   return null;
 }
 
+/* 按访问域名替换品牌名：tk.zlczg.com → 天空，jk.zlczg.com → 极客；其余域名保持原样 */
+const SITE_BRANDS = { 'tk.zlczg.com': '天空', 'jk.zlczg.com': '极客' };
+function brandNameOf(req) {
+  const raw = String((req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || '');
+  const host = raw.split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+  return SITE_BRANDS[host] || '';
+}
+function rebrandValue(value, brand) {
+  if (!brand) return value;
+  if (typeof value === 'string') return value.indexOf('东来') === -1 ? value : value.split('东来').join(brand);
+  if (Array.isArray(value)) return value.map(v => rebrandValue(v, brand));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const k of Object.keys(value)) out[k] = rebrandValue(value[k], brand);
+    return out;
+  }
+  return value;
+}
+
 // 主站接口覆盖：后台的站点设置、轮播图修改后即时反映到离线主站
-function mainSiteOverride(apiPath) {
+function mainSiteOverride(apiPath, req) {
   const p = apiPath.split('?')[0];
   if (p === '/xilumarket.offline/site_meta') {
     const s = adminServer.getSettings();
-    return { code: 1, msg: '', time: nowSeconds(), data: { site_title: s.site_title || '', site_description: s.site_description || '', service_title:s.service_title||'', footer: require('./footer-settings').view(s) } };
+    return { code: 1, msg: '', time: nowSeconds(), data: rebrandValue({ site_title: s.site_title || '', site_description: s.site_description || '', service_title:s.service_title||'', footer: require('./footer-settings').view(s) }, brandNameOf(req)) };
   }
   if (p === '/xilumarket.banner/banners') {
     const banners = adminServer.getEnabledBanners().map(b => ({
@@ -587,15 +606,18 @@ function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function serveIndexHtml(res) {
+function serveIndexHtml(res, req) {
   const indexPath = path.join(ROOT, 'index.html');
   let html;
   try { html = fs.readFileSync(indexPath, 'utf8'); } catch (e) { res.writeHead(404); return res.end('index.html missing'); }
   try {
     const s = adminServer.getSettings();
-    if (s.site_title) html = html.replace(/<title>[\s\S]*?<\/title>/i, '<title>' + escapeHtml(s.site_title) + '</title>');
-    if (s.site_description) {
-      const desc = escapeHtml(s.site_description);
+    const brand = brandNameOf(req);
+    const siteTitle = rebrandValue(s.site_title, brand);
+    const siteDescription = rebrandValue(s.site_description, brand);
+    if (siteTitle) html = html.replace(/<title>[\s\S]*?<\/title>/i, '<title>' + escapeHtml(siteTitle) + '</title>');
+    if (siteDescription) {
+      const desc = escapeHtml(siteDescription);
       if (/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i.test(html)) {
         html = html.replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, '<meta name="description" content="' + desc + '">');
       } else {
@@ -699,7 +721,7 @@ function handleApi(req, res, pathname, search) {
       }
       return sendJson(res, 200, { code: 1, msg: '签到成功', time: nowSeconds(), data: { signed_in: true, sign_in_days: 1, points: 999999, lottery_chances: adminServer.getLotteryChances() } });
     }
-    const siteResult = mainSiteOverride(apiPath);
+    const siteResult = mainSiteOverride(apiPath, req);
     if (siteResult) return sendJson(res, 200, rewriteStrings(siteResult));
     const adminResult = offlineAdminApi(req, method, apiPath, body);
     if (adminResult) return sendJson(res, 200, rewriteStrings(adminResult));
@@ -871,6 +893,19 @@ const server = http.createServer((req, res) => {
     return res.end(buf);
   }
 
+  if (pathname.startsWith('/qq-group-images/') && req.method === 'GET') {
+    const id = Number((pathname.split('/')[2] || '').replace(/[^\d]/g, '')) || 0;
+    const img = id ? store.getQqGroup(id, true) : null;
+    if (!img || !img.data) { res.writeHead(404); return res.end('Not Found'); }
+    const buf = Buffer.from(img.data, 'base64');
+    res.writeHead(200, {
+      'Content-Type': img.mime || 'image/png',
+      'Content-Length': buf.length,
+      'Cache-Control': 'public, max-age=86400',
+    });
+    return res.end(buf);
+  }
+
   if (pathname === '/api' || pathname.startsWith('/api/')) {
     return handleApi(req, res, pathname, search);
   }
@@ -974,7 +1009,7 @@ const server = http.createServer((req, res) => {
   }
 
   // SPA 路由回退到 index.html（动态应用后台站点标题与描述）
-  serveIndexHtml(res);
+  serveIndexHtml(res, req);
 });
 
 server.on('upgrade', (req, socket) => {
