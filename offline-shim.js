@@ -277,20 +277,14 @@
                 headers: { 'Content-Type': 'application/json', 'token': getToken() },
                 body: JSON.stringify(payload)
             }).then(function (r) { return r.json(); }).then(function (res) {
-                if (res && Number(res.code) === 1 && res.data && Number(res.data.session_id) > 0) {
+                if (res && Number(res.code) === 1 && res.data && res.data.link) {
                     var data = res.data;
-                    toast('已创建上号对接群聊：' + (data.title || ''));
-                    var sid = Number(data.session_id);
-                    var opened = openSession(sid);
+                    toast('正在打开上号对接链接…');
                     pending[key] = 0;
                     btn.disabled = false;
                     btn.removeAttribute('data-loading');
                     btn.textContent = oldText;
-                    if (!opened) {
-                        setTimeout(function () {
-                            window.location.href = '/profile/messages?session_id=' + sid + '&session_type=group&chat_id=0';
-                        }, 500);
-                    }
+                    window.location.href = String(data.link);
                     return;
                 }
                 toast((res && res.msg) || '创建群聊失败', true);
@@ -363,6 +357,32 @@
             try { new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
         }
         window.addEventListener('resize', schedule);
+    })();
+
+    // 聊天系统：移除群里功能入口（创建群聊 / 加好友加群），只保留联系客服
+    (function imGroupCleanup() {
+        function clean() {
+            try {
+                var addBtn = document.querySelector('button[aria-label="添加联系人或创建群聊"]');
+                if (addBtn && addBtn.parentNode) addBtn.parentNode.removeChild(addBtn);
+                var nodes = document.querySelectorAll('button, [role="button"]');
+                for (var i = 0; i < nodes.length; i++) {
+                    var t = String(nodes[i].textContent || '').replace(/\s+/g, '');
+                    if (t === '创建群聊' || t === '加好友/加群') nodes[i].style.display = 'none';
+                }
+            } catch (e) {}
+        }
+        var timer = 0;
+        function schedule() {
+            if (timer) return;
+            timer = window.setTimeout(function () { timer = 0; clean(); }, 150);
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', schedule);
+        else schedule();
+        window.setInterval(clean, 1200);
+        if (window.MutationObserver) {
+            try { new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
+        }
     })();
 
     // 离线版标记

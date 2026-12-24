@@ -440,7 +440,9 @@ function createImHub(store) {
   function sessionListForUser(user) {
     ensureSessionsForUser(user);
     const rows = raw.all("SELECT s.* FROM im_members m JOIN im_sessions s ON s.id=m.session_id WHERE m.user_id=? AND m.hidden=0 ORDER BY s.last_msg_at DESC, s.id DESC LIMIT 200", user.id);
-    return rows.map((s) => sessionListItem(s, user.id));
+    /* 聊天系统只保留联系客服：不再下发订单群（kind=order）会话 */
+    const visible = rows.filter((s) => String(s.kind || '') !== 'order');
+    return visible.map((s) => sessionListItem(s, user.id));
   }
   function markRead(sessionId, userId) {
     const m = memberOf(sessionId, userId);

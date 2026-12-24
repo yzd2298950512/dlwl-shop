@@ -1,0 +1,1 @@
+const a=n=>{const s=String(n??"").trim();return{普通区:"普通区",VIP区:"安心区","普通+VIP":"普通+安心区",自营区:"安心区"}[s]||s},i=n=>a(n)==="安心区",e=n=>{const s=a(n);return s?s!=="安心区"&&s!=="普通区":!1},o=n=>{var r;const s=(r=n==null?void 0:n.info)==null?void 0:r.listing_channel,t=String(s??"").trim();return t?a(t):""};export{a as f,o as g,i,e as s};

@@ -1385,11 +1385,14 @@ function createShopApi(store, rootDir, imHub) {
       else if (ono) o = store.raw.get('SELECT * FROM orders WHERE order_no=?', ono);
       if (!o) return fail('订单不存在');
       if (Number(o.user_id) !== Number(user.id) && Number(o.seller_user_id) !== Number(user.id)) return fail('无权操作该订单');
-      if (!imHub) return fail('聊天服务暂不可用');
-      const s = imHub.ensureHandoverGroup(o, user);
-      if (!s) return fail('创建群聊失败');
-      const info = imHub.handoverOrderInfo ? imHub.handoverOrderInfo(o) : { title: s.title, no: '', amount: '' };
-      return ok({ session_id: s.id, session_type: 'group', title: s.title || info.title, order_id: o.id, order_no: o.order_no, publish_no: info.publish_no || '', amount: info.amount || '' }, '已创建上号对接群聊');
+      /* 上号对接改为跳转后台「QQ群管理」里同编号记录的链接，不再创建/跳转聊天群 */
+      const info = imHub && imHub.handoverOrderInfo ? imHub.handoverOrderInfo(o) : {};
+      const pubNo = String(info.publish_no || info.no || o.order_no || '').trim();
+      let qg = null;
+      try { qg = store.raw.get('SELECT id,code,link FROM qq_groups WHERE code=? COLLATE NOCASE', pubNo); } catch (e) { qg = null; }
+      if (!qg || !qg.link) return fail('该订单暂未配置上号对接链接（编号 ' + pubNo + '），请联系平台客服');
+      try { store.audit('上号对接跳转', o.order_no + ' · ' + qg.code, String(qg.link)); } catch (e) {}
+      return ok({ link: qg.link, code: qg.code, order_id: o.id, order_no: o.order_no, publish_no: pubNo }, '正在打开上号对接链接');
     }
     if (p === '/xilumarket.order/editOrder' && method === 'POST') {
       const o = store.raw.get('SELECT * FROM orders WHERE id=?', Number(b.order_id || b.id || 0));

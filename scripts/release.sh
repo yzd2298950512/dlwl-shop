@@ -85,3 +85,8 @@ else
   echo "未提供 GH_TOKEN，已仅完成本地提交/标签/备份，未推送 GitHub"
 fi
 echo "版本 $VERSION 发布完成：标签 $VERSION，备份 $REL/dlwl-$VERSION.tar.gz"
+
+# 5. 同步代码到「天空 / 极客」独立实例（保留各自数据）
+if [ -x /opt/dlwl-sync-instances.sh ]; then
+  bash /opt/dlwl-sync-instances.sh || echo "实例同步失败，请手动执行 /opt/dlwl-sync-instances.sh"
+fi

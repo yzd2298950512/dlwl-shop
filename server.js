@@ -492,6 +492,11 @@ function brandNameOf(req) {
   const host = raw.split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
   return SITE_BRANDS[host] || '';
 }
+/* 镜像域名专属 Logo 素材 */
+const BRAND_LOGOS = {
+  '天空': { logo: '/webStatic/brand-sky-logo.png', night: '/webStatic/brand-sky-logo-night.png' },
+  '极客': { logo: '/webStatic/brand-jk-logo.png', night: '/webStatic/brand-jk-logo-night.png' },
+};
 function rebrandValue(value, brand) {
   if (!brand) return value;
   if (typeof value === 'string') return value.indexOf('东来') === -1 ? value : value.split('东来').join(brand);
@@ -509,7 +514,10 @@ function mainSiteOverride(apiPath, req) {
   const p = apiPath.split('?')[0];
   if (p === '/xilumarket.offline/site_meta') {
     const s = adminServer.getSettings();
-    return { code: 1, msg: '', time: nowSeconds(), data: rebrandValue({ site_title: s.site_title || '', site_description: s.site_description || '', service_title:s.service_title||'', footer: require('./footer-settings').view(s) }, brandNameOf(req)) };
+    const brand = brandNameOf(req);
+    const meta = rebrandValue({ site_title: s.site_title || '', site_description: s.site_description || '', service_title:s.service_title||'', footer: require('./footer-settings').view(s) }, brand);
+    if (BRAND_LOGOS[brand] && meta.footer) meta.footer.logo = BRAND_LOGOS[brand].logo;
+    return { code: 1, msg: '', time: nowSeconds(), data: meta };
   }
   if (p === '/xilumarket.banner/banners') {
     const banners = adminServer.getEnabledBanners().map(b => ({
@@ -529,6 +537,12 @@ function mainSiteOverride(apiPath, req) {
           const c = parsed.data.config;
           const keys = ['logo', 'night_logo', 'pc_logo', 'customer_service', 'customer_service_wechat', 'service_hours', 'service_qrcode', 'fighter_group_qrcode', 'collision_trade_qrcode_day', 'collision_trade_qrcode_night', 'store_player_deposit_qrcode_day', 'store_player_deposit_qrcode_night', 'purchase_account_fee', 'top_scroll_notices'];
           keys.forEach(k => { if (s[k] !== undefined) c[k] = s[k]; });
+          const brandLogo = BRAND_LOGOS[brandNameOf(req)];
+          if (brandLogo) {
+            c.logo = brandLogo.logo;
+            c.pc_logo = brandLogo.logo;
+            c.night_logo = brandLogo.night;
+          }
         }
         return parsed;
       } catch (e) {}

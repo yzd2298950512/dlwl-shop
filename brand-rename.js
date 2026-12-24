@@ -9,12 +9,25 @@
   if (!brand) return;
   window.__DL_BRAND_RENAME__ = brand;
 
-  var ATTRS = ['title', 'alt', 'placeholder', 'aria-label', 'content'];
+  var ATTRS = ['title', 'alt', 'placeholder', 'aria-label', 'content', 'src'];
   var SKIP = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TITLE: 1 };
+  var LOGOS = {
+    '天空': { logo: '/webStatic/brand-sky-logo.png', night: '/webStatic/brand-sky-logo-night.png' },
+    '极客': { logo: '/webStatic/brand-jk-logo.png', night: '/webStatic/brand-jk-logo-night.png' }
+  };
+  var brandLogo = LOGOS[brand];
 
   function fixText(value) {
     if (typeof value !== 'string' || value.indexOf(FROM) === -1) return value;
     return value.split(FROM).join(brand);
+  }
+
+  /* 后台设置里仍是东来的旧 Logo 图片，按域名换成对应品牌素材 */
+  function fixImageSrc(el) {
+    if (!brandLogo) return;
+    var src = el.getAttribute('src') || '';
+    if (src.indexOf('donglai-night') !== -1) el.setAttribute('src', brandLogo.night);
+    else if (src.indexOf('img_1797822540184_4632') !== -1 || src.indexOf('donglai-brand') !== -1) el.setAttribute('src', brandLogo.logo);
   }
 
   function fixAttributes(el) {
@@ -38,6 +51,7 @@
     }
     if (type !== 1 || SKIP[node.tagName]) return;
     fixAttributes(node);
+    if (node.tagName === 'IMG') fixImageSrc(node);
     for (var child = node.firstChild; child; child = child.nextSibling) walk(child);
   }
 
