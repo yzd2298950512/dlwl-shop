@@ -305,13 +305,26 @@ function createShopApi(store, rootDir, imHub) {
     Object.keys(AGREEMENT_EXTRA).forEach((k) => { out[k] = AGREEMENT_EXTRA[k]; });
     return out;
   }
+  function siteHostName() {
+    const d = String(__dirname || '');
+    if (d.indexOf('-sky') >= 0) return 'tk.zlczg.com';
+    if (d.indexOf('-geek') >= 0) return 'jk.zlczg.com';
+    return 'dlwl.zlczg.com';
+  }
+  function brandizeNoticeText(v) {
+    try { return String(v == null ? '' : v).replace(/https?:\/\/(?:www\.)?mddjclub\.com/gi, 'https://' + siteHostName()); } catch (e) { return v; }
+  }
   function noticesFromCache() {
     const merged = [];
     const seen = {};
     for (let p = 1; p <= 4; p++) {
       const data = readCachedGet('/xilumarket.article/notice?page=' + p + '&pageSize=10');
       const rows = (data && Array.isArray(data.data)) ? data.data : [];
-      for (const r of rows) { if (r && r.id && !seen[r.id]) { seen[r.id] = 1; merged.push(r); } }
+      for (const r of rows) {
+        if (!r || !r.id || seen[r.id] || String(r.name || '').indexOf('严正声明') >= 0) continue;
+        seen[r.id] = 1;
+        merged.push(Object.assign({}, r, { name: brandizeNoticeText(r.name), content: brandizeNoticeText(r.content) }));
+      }
       if (rows.length < 10) break;
     }
     return merged;
@@ -1242,11 +1255,22 @@ function createShopApi(store, rootDir, imHub) {
 
     /* ----- 发布 / 商品管理 ----- */
     if (p === '/xilumarket.product/add' && method === 'POST') {
+      /* 仅 dlwl.zlczg.com：客服 13658514546 与普通用户只能使用 DL 端口 */
+      try {
+        const host = String((req.headers['x-forwarded-host'] || req.headers.host) || '').split(',')[0].split(':')[0].trim().toLowerCase();
+        if (host === 'dlwl.zlczg.com') {
+          const locked = !(user && Number(user.is_admin) === 1) || Number(user.id) === 44 || String(user.mobile || '') === '13658514546';
+          if (locked) { b.category_id = 'DL'; b.port = 'DL'; }
+        } else if (host === 'tk.zlczg.com') {
+          b.category_id = 'TK'; b.port = 'TK';
+        } else if (host === 'jk.zlczg.com') {
+          b.category_id = 'JK'; b.port = 'JK';
+        }
+      } catch (e) {}
       const r = store.saveProduct(user, b);
       if (!r.ok) return fail(r.msg);
-      // 发布订单时直接创建订单群聊
-      try { if (imHub) imHub.ensureProductGroupById(r.id); } catch (e) {}
-      return ok({ id: r.id, product_id: r.id, order_no: r.publish_no || '', publish_no: r.publish_no || '', listing_fee_paid: 0, listing_fee: 0, listing_fee_id: 0, qr: user && user.is_admin ? (r.qr || null) : null }, '发布成功，已上架');
+      // 发布订单时不再创建订单群聊
+      return ok({ id: r.id, product_id: r.id, order_no: r.publish_no || '', publish_no: r.publish_no || '', listing_fee_paid: (Number(b.product_id || b.id || 0) > 0 ? 1 : 0), listing_fee: 0, listing_fee_id: 0, qr: user && user.is_admin ? (r.qr || null) : null }, '发布成功，已上架');
     }
     if (p === '/xilumarket.product/autoprice' && (method === 'POST' || method === 'GET')) {
       const src = method === 'POST' ? b : Object.fromEntries(q.entries());
