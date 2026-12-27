@@ -52,7 +52,7 @@ function createStore(rootDir) {
   const db = new DatabaseSync(path.join(dataDir, 'shop.sqlite'));
   db.exec(`
     PRAGMA journal_mode=WAL;
-    PRAGMA synchronous=FULL;
+    PRAGMA synchronous=NORMAL;
     PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -198,6 +198,7 @@ function createStore(rootDir) {
     CREATE TABLE IF NOT EXISTS messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT DEFAULT '', content TEXT DEFAULT '', is_read INTEGER DEFAULT 0, created_at TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, is_read);
     CREATE TABLE IF NOT EXISTS user_follows (
       user_id INTEGER NOT NULL, target_user_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id, target_user_id)
     );
@@ -442,7 +443,6 @@ function createStore(rootDir) {
     const data = String(e.data || '').trim();
     if (!code) return { ok: false, msg: '请填写链接编号' };
     if (!link) return { ok: false, msg: '请填写链接' };
-    if (!data) return { ok: false, msg: '请上传图片' };
     if (get('SELECT id FROM qq_groups WHERE code=?', code)) return { ok: false, msg: '链接编号已存在：' + code };
     try {
       return tx(() => {
@@ -596,8 +596,13 @@ function createStore(rootDir) {
     if (!o.seller_user_id || !amount) return;
     if (!Number.isSafeInteger(amount) || amount<0) throw Error('无效的租金');
     const now=nowStr();
+    const deposit=Math.max(0,Number(o.deposit_cents||0));
     const r=run("INSERT OR IGNORE INTO rental_income VALUES(?,?,?,'held',?,?)",o.id,o.seller_user_id,amount,o.paytime||now,now);
-    if (r.changes) message(o.seller_user_id,'租金已冻结','订单 '+o.order_no+' 租金 ¥'+yuan(amount)+' 已计入累计收入，后台完结后转入可用余额。');
+    if (r.changes) {
+      /* 冻结金额与订单一一对应：订单进行中 → 号主冻结金额 = 订单租金 + 押金 */
+      run('UPDATE users SET frozen_cents=frozen_cents+? WHERE id=?',amount+deposit,o.seller_user_id);
+      message(o.seller_user_id,'租金与押金已冻结','订单 '+o.order_no+' 租金 ¥'+yuan(amount)+(deposit>0?' + 押金 ¥'+yuan(deposit):'')+' 已计入冻结金额，后台完结后租金转入可用余额、押金退回买家。');
+    }
   }
   // 兼容旧版已入账订单；旧兑换单仅在发码条件与当前商品一致时回填。
   tx(()=>{
@@ -615,18 +620,34 @@ function createStore(rootDir) {
   });
   function rentalTotals(row) {
     const s=get("SELECT SUM(amount) total,SUM(CASE WHEN status='held' THEN amount ELSE 0 END) held FROM rental_income WHERE seller_id=? AND status<>'void'",row.id);
-    return {total_money:yuan(s.total||0),freeze_money:yuan((s.held||0)+Number(row.frozen_cents||0))};
+    return {total_money:yuan(s.total||0),freeze_money:yuan(Number(row.frozen_cents||0))};
   }
   function frozenOrders(uid,page,size) {
     const p=Math.max(1,Math.floor(Number(page)||1)),ps=Math.max(1,Math.min(50,Math.floor(Number(size)||20)));
-    const total=get("SELECT COUNT(*) n FROM rental_income WHERE seller_id=? AND status='held'",uid).n;
-    const data=all(`SELECT r.*,o.order_no,u.nickname FROM rental_income r JOIN orders o ON o.id=r.order_id
+    const rows=all(`SELECT r.*,o.order_no,o.deposit_cents,u.nickname FROM rental_income r JOIN orders o ON o.id=r.order_id
       LEFT JOIN users u ON u.id=o.user_id WHERE r.seller_id=? AND r.status='held'
-      ORDER BY r.order_id DESC LIMIT ? OFFSET ?`,uid,ps,(p-1)*ps).map(r=>({
-        id:r.order_id,order_id:r.order_id,order_no:r.order_no,buyer_nickname:r.nickname||'',
-        order_money:yuan(r.amount),commission_money:yuan(r.amount),money:yuan(r.amount),createtime_text:r.created,
-        unfreezetime_text:'后台完结后',status_text:'冻结中',remark:'出租租金',status:0
-      }));
+      ORDER BY r.order_id DESC`,uid).map(r=>{
+        const deposit=Math.max(0,Number(r.deposit_cents||0));
+        return {
+          id:r.order_id,order_id:r.order_id,order_no:r.order_no,buyer_nickname:r.nickname||'',
+          order_money:yuan(r.amount+deposit),commission_money:yuan(r.amount),deposit_money:yuan(deposit),money:yuan(r.amount+deposit),createtime_text:r.created,
+          unfreezetime_text:'后台完结后',status_text:'冻结中',remark:deposit>0?'出租租金 + 押金':'出租租金',status:0
+        };
+      });
+    /* 线下冻结（商品标记进行中但没有关联订单）同样展示在冻结明细里 */
+    try {
+      for (const s of all(`SELECT s.*,p.name,p.publish_no FROM product_settlements s JOIN products p ON p.id=s.product_id
+          WHERE s.seller_id=? AND s.status='held' AND s.source='offline' AND s.amount_cents>0 ORDER BY s.updated DESC`,uid)) {
+        rows.push({
+          id:-s.product_id,order_id:-s.product_id,order_no:s.publish_no||('P'+s.product_id),buyer_nickname:'线下出租',
+          order_money:yuan(s.amount_cents),commission_money:yuan(s.amount_cents),money:yuan(s.amount_cents),
+          createtime_text:s.created,unfreezetime_text:'后台完结后',status_text:'冻结中',
+          remark:'线下出租租金 · '+(s.name||''),status:0
+        });
+      }
+    } catch (e) {}
+    const total=rows.length;
+    const data=rows.slice((p-1)*ps,(p-1)*ps+ps);
     return {total,data,rows:data,per_page:ps,current_page:p,last_page:Math.max(1,Math.ceil(total/ps))};
   }
   function releaseRent(o) {
@@ -634,9 +655,16 @@ function createStore(rootDir) {
     if(!r || r.status!=='held')return 0;
     if(!o.pay_status || o.state!==3 || o.refund_status===2)throw Error('订单未完结');
     if(!run("UPDATE rental_income SET status='released',updated=? WHERE order_id=? AND status='held'",nowStr(),o.id).changes)return 0;
+    const deposit=Math.max(0,Number(o.deposit_cents||0));
+    run('UPDATE users SET frozen_cents=MAX(frozen_cents-?,0) WHERE id=?',r.amount+deposit,r.seller_id);
     const result=adjustBalance(r.seller_id,r.amount,'sale_income',1,'订单完结 · 租金到账 '+o.order_no,o.id,o.order_no);
     if(!result.ok)throw Error(result.msg);
-    message(r.seller_id,'租金已到账','订单 '+o.order_no+' 已完结，¥'+yuan(r.amount)+' 已转入可用余额。');
+    message(r.seller_id,'租金已到账','订单 '+o.order_no+' 已完结，租金 ¥'+yuan(r.amount)+' 已转入可用余额。');
+    /* 押金原路退回买家（兑换码订单买家未实际支付押金，不退回） */
+    if (deposit>0 && Number(o.user_id)>0 && Number(o.pay_type)!==90) {
+      const back=adjustBalance(o.user_id,deposit,'deposit_refund',1,'订单完结 · 押金退回 '+o.order_no,o.id,o.order_no);
+      if(back.ok)message(o.user_id,'押金已退回','订单 '+o.order_no+' 已完结，押金 ¥'+yuan(deposit)+' 已退回账户余额。');
+    }
     return r.amount;
   }
   function voidRent(o) {
@@ -645,6 +673,9 @@ function createStore(rootDir) {
     if(r.status==='released'){
       const result=adjustBalance(r.seller_id,-r.amount,'order_refund_seller',8,'订单退款扣回 '+o.order_no,o.id,o.order_no);
       if(!result.ok)throw Error('号主可用余额不足，无法扣回已结算租金');
+    } else {
+      /* 订单取消/退款：冻结的租金与押金一起退回 */
+      run('UPDATE users SET frozen_cents=MAX(frozen_cents-?,0) WHERE id=?',r.amount+Math.max(0,Number(o.deposit_cents||0)),r.seller_id);
     }
     run("UPDATE rental_income SET status='void',updated=? WHERE order_id=?",nowStr(),o.id);
     message(r.seller_id,'订单收益已撤销','订单 '+o.order_no+' 的租金 ¥'+yuan(r.amount)+' 已撤销。');
@@ -969,8 +1000,12 @@ function createStore(rootDir) {
     const c = String(code || '').trim();
     if (!/^1[3-9]\d{9}$/.test(m)) return { ok: false, msg: '请输入正确的手机号' };
     if (!sms.consume(m,'mobilelogin',c)) return {ok:false,msg:'验证码错误或已过期'};
-    const u = findUserByMobile(m);
-    if (!u) return { ok: false, msg: '该号码还未注册，请先注册再登录' };
+    let u = findUserByMobile(m);
+    if (!u) {
+      const reg = registerUser({ mobile: m, password: crypto.randomBytes(16).toString('hex') });
+      if (!reg.ok) return { ok: false, msg: reg.msg };
+      u = reg.user;
+    }
     if (u.status === '禁用') return { ok: false, msg: '账号已被禁用，请联系客服' };
     const token = createSession(u.id);
     const fresh = userById(u.id);
@@ -1068,11 +1103,22 @@ function createStore(rootDir) {
     return !!get(`SELECT 1 FROM orders WHERE product_id=? AND id<>? AND
       ((state=0 AND user_id>0 AND expire_ts>?) OR (pay_status>0 AND state IN (1,2,20,26,50,52,5))) LIMIT 1`, pid, except, ts);
   }
-  /* 真实订单（排除系统预建待租单 user_id=0）：下过单即永久不在主页展示 */
+  /* 有效订单：已支付且未退款，且处于进行中/已完结（取消、退款、未支付的单不再把号钉死在「已出租」） */
   function hasRealOrder(pid) {
-    return !!get('SELECT 1 FROM orders WHERE product_id=? AND NOT (user_id=0 AND pay_status=0 AND state=0) LIMIT 1', pid);
+    return !!get(`SELECT 1 FROM orders WHERE product_id=? AND pay_status>0 AND refund_status<>2
+      AND state IN (1,2,20,26,50,52,3,4,30) LIMIT 1`, pid);
   }
 
+  /* 列表卡片缩略图：若已生成 <原图>.thumb.webp，则列表只下载这张小图（详情页仍用原图） */
+  function thumbOf(url) {
+    const u = String(url || '');
+    if (!u || u.indexOf('/uploads/') < 0) return u;
+    try {
+      const rel = u.replace(/^https?:\/\/[^/]+/, '').split('?')[0].replace(/^\/+/, '');
+      if (fs.existsSync(path.join(rootDir, 'oss', rel) + '.thumb.webp')) return u + '.thumb.webp';
+    } catch (e) {}
+    return u;
+  }
   function toProduct(p, opts) {
     const rented = hasRealOrder(p.id);
     const o = opts || {};
@@ -1083,9 +1129,9 @@ function createStore(rootDir) {
     return {
       id: p.id, product_id: p.id, name: p.name, product_type: p.product_type || 1,
       category_id: p.category_id || '',
-      port: (function (v) { const t = String(v || '').trim(); return /^[A-E]{1,2}$/.test(t) ? t : 'S'; })(p.category_id),
-      thumb_image: firstImage(p), images: p.images || firstImage(p),
-      image: firstImage(p), pic: firstImage(p), cover: firstImage(p), thumb_image_text: firstImage(p),
+      port: (function (v) { const t = String(v || '').trim(); return /^(?:[A-E]{1,2}|DL|TK|JK)$/.test(t) ? t : 'S'; })(p.category_id),
+      thumb_image: thumbOf(firstImage(p)), images: p.images || firstImage(p),
+      image: firstImage(p), pic: firstImage(p), cover: firstImage(p), thumb_image_text: thumbOf(firstImage(p)),
       want_num: p.want_num || 0, scan_num: p.scan_num || 0,
       salesprice: price, account_price: price, deposit_price: yuan(p.deposit_cents),
       line_price: price, discount_rate: '100.00',
@@ -1155,14 +1201,15 @@ function createStore(rootDir) {
   function genPublishNo(port) {
     const day = publishBizDay();
     const pv = String(port || '').trim().toUpperCase();
-    const prefix = /^[A-E]{1,2}$/.test(pv) ? pv : 'S';
+    const prefix = /^(?:[A-E]{1,2}|DL|TK|JK)$/.test(pv) ? pv : 'S';
     const base = prefix + day.slice(4);
-    let no;
-    do {
-      const row = get("INSERT INTO publish_seq_daily(day,port,n) VALUES(?,?,1) ON CONFLICT(day,port) DO UPDATE SET n=n+1 RETURNING n", day, prefix);
-      no = base + String(row.n).padStart(2, '0');
-    } while (get("SELECT id FROM products WHERE publish_no=? COLLATE NOCASE", no) || get("SELECT id FROM orders WHERE order_no=? COLLATE NOCASE", no));
-    return no;
+    /* 从 01 起找当天该端口未被占用的最小序号：编号被删除后释放占用，下一次发布优先复用 */
+    for (let n = 1; n <= 9999; n++) {
+      const no = base + String(n).padStart(2, '0');
+      const used = get("SELECT id FROM products WHERE publish_no=? COLLATE NOCASE", no) || get("SELECT id FROM orders WHERE order_no=? COLLATE NOCASE", no);
+      if (!used) return no;
+    }
+    throw new Error('发布编号已用尽');
   }
   /* 首次启动时按存量发布编号初始化各端口序号 */
   (function initPublishSeq() {
@@ -1200,9 +1247,9 @@ function createStore(rootDir) {
   }
   function saveProduct(user, payload) {
     const b = payload && typeof payload === 'object' ? payload : {};
-    if (b && /^[A-E]{1,2}$/i.test(String(b.port || '').trim())) b.category_id = String(b.port).trim().toUpperCase();
-    /* 端口权限：仅超级管理员可选择端口，出租方默认 S 端 */
-    if (!(user && Number(user.is_admin) === 1)) b.category_id = 'S';
+    if (b && /^(?:[A-E]{1,2}|DL|TK|JK)$/i.test(String(b.port || '').trim())) b.category_id = String(b.port).trim().toUpperCase();
+    /* 端口权限：仅管理员可选择端口；出租方默认 S 端；DL/TK/JK 端由上层按域名规则下发 */
+    if (!(user && Number(user.is_admin) === 1) && ['DL', 'TK', 'JK'].indexOf(String(b.category_id || '').trim().toUpperCase()) < 0) b.category_id = 'S';
     const now = nowStr();
     const editId = Number(b.product_id || b.id || 0);
     if (editId) {
@@ -1302,20 +1349,23 @@ function createStore(rootDir) {
   function myProducts(uid, state, page, pageSize) {
     let rows;
     if (String(state) === '5') rows = all("SELECT * FROM products WHERE user_id=? AND status='pending' ORDER BY id DESC", uid);
-    else if (String(state) === '3') rows = all("SELECT * FROM products WHERE user_id=? AND status IN ('offline','rejected') ORDER BY id DESC", uid);
-    else rows = all("SELECT * FROM products WHERE user_id=? AND status='active' ORDER BY id DESC", uid);
+    /* 下架标签同时承载「已完结」：完结的商品号主可在这里手动重新上架 */
+    else if (String(state) === '3') rows = all("SELECT * FROM products WHERE user_id=? AND status IN ('offline','rejected','done') ORDER BY id DESC", uid);
+    /* 在售标签同时承载「进行中(renting)」：号主随时能找到自己是租赁中的号 */
+    else rows = all("SELECT * FROM products WHERE user_id=? AND status IN ('active','renting') ORDER BY id DESC", uid);
     const p = Math.max(1, Number(page) || 1), ps = Math.min(50, Math.max(1, Number(pageSize) || 10));
     const total = rows.length;
     const lastPage = Math.max(1, Math.ceil(total / ps));
     const list = rows.slice((p - 1) * ps, p * ps).map((row) => {
       const prod = toProduct(row, { viewerId: uid });
       const st = row.status;
+      const onSale = st === 'active' || st === 'renting';
       const fee = ensureListingFeeRow(row);
       const feePaid = Number(fee.pay_status) === 1 || st === 'active';
       return {
         ...prod,
-        status: st === 'active' ? 2 : 0,
-        check_status: st === 'active' ? 2 : st === 'pending' ? 1 : 3,
+        status: onSale ? 2 : 0,
+        check_status: onSale ? 2 : st === 'pending' ? 1 : 3,
         sale_out_status: 0,
         listing_fee_id: fee.id,
         listing_fee: Number(yuan(fee.amount_cents)),
@@ -1405,14 +1455,55 @@ function createStore(rootDir) {
     const nowSec = Math.floor(Date.now() / 1000);
     try {
       const expired = all('SELECT id FROM orders WHERE state=0 AND expire_ts>0 AND expire_ts<?', nowSec);
-      for (const r of expired) run('UPDATE orders SET state=-1, order_status=-1, updated_at=? WHERE id=? AND state=0', nowStr(), r.id);
+      for (const r of expired) {
+        run('UPDATE orders SET state=-1, order_status=-1, updated_at=? WHERE id=? AND state=0', nowStr(), r.id);
+        syncProductForOrder(get('SELECT * FROM orders WHERE id=?', r.id));
+      }
       const ended = all('SELECT id FROM orders WHERE state=20 AND lease_expire_ts>0 AND lease_expire_ts<?', nowSec);
       for (const r of ended) {
         const state=incomeOf(r.id)?.status==='held'?52:4;
         run('UPDATE orders SET state=?, order_status=?, finish_ts=?, updated_at=? WHERE id=? AND state=20',state,state,nowSec,nowStr(),r.id);
+        syncProductForOrder(get('SELECT * FROM orders WHERE id=?', r.id));
       }
     } catch (e) {}
   }
+  /* 订单驱动商品状态：进行中→下架主页(renting)，已完结→done，取消/退款/未支付→回到在售 */
+  const LEASING_STATES = [1, 2, 20, 26, 50, 52];
+  const DONE_STATES = [3, 4, 30];
+  function syncProductForOrder(o) {
+    if (!o) return;
+    const pid = Number(o.product_id) || 0;
+    if (!pid) return;
+    try {
+      const prod = getProductById(pid);
+      if (!prod) return;
+      const st = Number(o.state) || 0;
+      const paid = Number(o.pay_status) > 0 && Number(o.refund_status) !== 2;
+      const now = nowStr();
+      if (paid && LEASING_STATES.includes(st)) {
+        if (prod.status !== 'renting') run("UPDATE products SET status='renting', updated_at=? WHERE id=?", now, pid);
+        /* 幂等结算：确保订单托管租金，同时把之前线下冻结的金额退回 */
+        settleProductStatus(pid, 'renting');
+        return;
+      }
+      if (DONE_STATES.includes(st)) {
+        if (prod.status === 'renting' || prod.status === 'active') {
+          run("UPDATE products SET status='done', updated_at=? WHERE id=?", now, pid);
+          settleProductStatus(pid, 'done');
+        }
+        return;
+      }
+      /* 已取消 / 已退款 / 未支付：该商品若因订单被置为进行中，且没有其它有效订单，则恢复在售 */
+      if (prod.status === 'renting') {
+        const other = get('SELECT id FROM orders WHERE product_id=? AND id<>? AND pay_status>0 AND refund_status<>2 AND state IN (1,2,20,26,50,52) LIMIT 1', pid, Number(o.id) || 0);
+        if (!other) {
+          run("UPDATE products SET status='active', updated_at=? WHERE id=?", now, pid);
+          settleProductStatus(pid, 'active');
+        }
+      }
+    } catch (e) {}
+  }
+
   function orderProductItem(o) {
     const snap = safeParse(o.snapshot);
     const prod = snap.product || {};
@@ -1490,8 +1581,11 @@ function createStore(rootDir) {
     const hours = Number(order.hours || 24);
     run('UPDATE orders SET state=20, order_status=20, pay_status=1, pay_type=5, paytime=?, paytime_ts=?, start_ts=?, lease_expire_ts=?, updated_at=? WHERE id=?',
       nowStr(), nowSec, nowSec, nowSec + hours * 3600, nowStr(), order.id);
-    settleProductStatus(pid, 'renting');
-    run("UPDATE products SET status='renting', updated_at=? WHERE id=?", nowStr(), pid);
+    const paidOrder = get('SELECT * FROM orders WHERE id=?', order.id);
+    /* 扫码成交同样按订单冻结租金（与在线支付保持一致，避免重复冻结两套账） */
+    holdRent(paidOrder);
+    holdShareholder(paidOrder);
+    syncProductForOrder(paidOrder);
     const token = createSession(uid);
     const fresh = userById(uid);
     fresh.__token = token;
@@ -1548,6 +1642,8 @@ function createStore(rootDir) {
       }
       holdRent(order);
       holdShareholder(order);
+      /* 订单进入进行中：主页下架该账号（商品转 renting），号主「我发布的」仍可见 */
+      syncProductForOrder(get('SELECT * FROM orders WHERE id=?', order.id));
       const payNames = { 1: '微信支付（商户确认）', 2: '支付宝支付（商户确认）', 3: '余额支付', 11: '组合支付（商户确认）' };
       audit('订单支付成功', order.order_no, (payNames[Number(payType)] || '其他方式') + '，金额 ¥' + yuan(order.pay_cents));
       message(order.user_id, '订单支付成功', '订单 ' + order.order_no + ' 已支付成功，账号信息已可在订单详情查看。租期至 ' + fmtTs(lease) + '。');
@@ -1562,6 +1658,7 @@ function createStore(rootDir) {
     if (hasRental(o.product_id,o.id)) return {ok:false,msg:'该账号已出租'};
     if (Number(o.expire_ts) > 0 && Number(o.expire_ts) < Math.floor(Date.now() / 1000)) {
       run('UPDATE orders SET state=-1, order_status=-1, updated_at=? WHERE id=?', nowStr(), o.id);
+      syncProductForOrder(get('SELECT * FROM orders WHERE id=?', o.id));
       return { ok: false, msg: '订单已超时关闭，请重新下单' };
     }
     const pt = Number(payType) || 3;
@@ -1596,6 +1693,7 @@ function createStore(rootDir) {
     if (user && !user.is_admin && Number(o.user_id) !== Number(user.id)) return { ok: false, msg: '无权操作该订单' };
     if (Number(o.state) !== 0) return { ok: false, msg: '当前订单状态不可取消' };
     run('UPDATE orders SET state=-1, order_status=-1, updated_at=? WHERE id=?', nowStr(), o.id);
+    syncProductForOrder(get('SELECT * FROM orders WHERE id=?', o.id));
     audit('取消订单', o.order_no, '订单已取消');
     return { ok: true };
   }
@@ -1608,6 +1706,8 @@ function createStore(rootDir) {
       run('UPDATE orders SET state=3,order_status=3,finish_ts=?,updated_at=? WHERE id=?',nowSec,nowStr(),o.id);
       const credited=releaseRent({...o,state:3});
       releaseShareholder({...o,state:3});
+      /* 已完结：冻结租金转可用余额，商品状态转「已完结」等待号主手动重新上架 */
+      syncProductForOrder(get('SELECT * FROM orders WHERE id=?', o.id));
       audit('完成订单',o.order_no,remark||'订单已完成');
       message(o.user_id,'订单已完成','订单 '+o.order_no+' 已完成，感谢使用东来网络。');
       return {ok:true,credited:credited/100};
@@ -1628,6 +1728,8 @@ function createStore(rootDir) {
       if(aftersaleId)run("UPDATE aftersales SET status='refunded',updated_at=? WHERE id=? AND order_id=?",nowStr(),aftersaleId,o.id);
       else if(aftersaleId===0)run("INSERT INTO aftersales(order_id,user_id,type,amount_cents,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",o.id,o.user_id,'refund',o.pay_cents,'refunded',nowStr(),nowStr());
       run('UPDATE orders SET state=6, order_status=6, pay_status=0, refund_status=2, finish_ts=?, updated_at=? WHERE id=?', nowSec, nowStr(), o.id);
+      /* 退款：解冻租金，商品若因此不再出租则回到在售 */
+      syncProductForOrder(get('SELECT * FROM orders WHERE id=?', o.id));
       audit('订单退款', o.order_no, (remark || '管理员退款') + '，退款金额 ¥' + yuan(o.pay_cents));
       message(o.user_id, '订单已退款', '订单 ' + o.order_no + ' 已退款 ¥' + yuan(o.pay_cents) + ' 至账户余额。');
     });
@@ -1994,7 +2096,12 @@ function createStore(rootDir) {
     const o = opts || {};
     let rows = all('SELECT * FROM products ORDER BY CASE status WHEN \'pending\' THEN 0 ELSE 1 END, id DESC');
     const q = String(o.q || '').trim().toLowerCase();
-    if (q) rows = rows.filter(p => [p.name, String(p.id), p.publish_no, p.account, p.game, String(p.user_id)].join(' ').toLowerCase().includes(q));
+    /* 支持按卖家手机号 / 昵称搜索（后台「账号管理」的电话号码列） */
+    if (q) rows = rows.filter(p => {
+      const seller = userById(p.user_id) || {};
+      return [p.name, String(p.id), p.publish_no, p.account, p.game, String(p.user_id),
+        seller.mobile, seller.nickname, seller.username].join(' ').toLowerCase().includes(q);
+    });
     const stMap = { '待审核': 'pending', '正常': 'active', '在售': 'active', '进行中': 'renting', '已完结': 'done', '已下架': 'offline', '已驳回': 'rejected' };
     if (o.status) {
       const st = stMap[o.status] || o.status;
@@ -2010,6 +2117,7 @@ function createStore(rootDir) {
         id: row.id, publish_no: row.publish_no || '', name: row.name, game: row.game || '三角洲行动', price: Number(row.price_cents || 0) / 100,
         deposit: Number(row.deposit_cents || 0) / 100, seller: seller.nickname || ('用户#' + row.user_id), seller_id: row.user_id,
         seller_mobile: seller.mobile || '',
+        seller_is_ordinary: (seller && seller.id && !Number(seller.is_admin)) ? 1 : 0,
         account: row.account || '', password: row.password || '', images: row.images || '', thumb_image: prod.thumb_image,
         info: prod.info, login_method: row.login_method || '', rental_period: row.rental_period_text || '', hours: row.rental_hours || 24,
         status: PRODUCT_STATUS_TEXT[row.status] || row.status, raw_status: row.status, remark: row.admin_remark || '',
@@ -2045,10 +2153,13 @@ function createStore(rootDir) {
   /* 关联手机号：管理员发布的订单过户给指定手机号（不存在则自动注册，默认密码 12345678） */
   function adminLinkProductMobile(id, mobile) {
     const pid = Number(id) || 0;
+    try { db.exec('ALTER TABLE products ADD COLUMN link_count INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
     const p = getProductById(pid);
     if (!p) return { ok: false, msg: '订单不存在' };
     const owner = userById(p.user_id) || null;
-    if (!owner || !Number(owner.is_admin)) return { ok: false, msg: '仅管理员发布的订单可关联手机号' };
+    if (!owner) return { ok: false, msg: '订单不属于任何用户，无法关联' };
+    /* 管理员发布的订单，或已经关联过的订单，都可以继续关联（不限制次数） */
+    if (!Number(owner.is_admin) && Number(p.link_count || 0) <= 0) return { ok: false, msg: '仅管理员发布的订单可关联手机号' };
     const m = String(mobile || '').trim();
     if (!/^1[3-9]\d{9}$/.test(m)) return { ok: false, msg: '请输入正确的手机号' };
     let u = findUserByMobile(m), isNew = false;
@@ -2060,7 +2171,7 @@ function createStore(rootDir) {
       u = userById(newId); isNew = true;
     }
     const uid = Number(u.id);
-    run('UPDATE products SET user_id=?, updated_at=? WHERE id=?', uid, nowStr(), pid);
+    run('UPDATE products SET user_id=?, updated_at=?, link_count=COALESCE(link_count,0)+1 WHERE id=?', uid, nowStr(), pid);
     run('UPDATE orders SET seller_user_id=? WHERE product_id=?', uid, pid);
     try {
       const anyOrder = get('SELECT id, order_no FROM orders WHERE product_id=? ORDER BY id ASC LIMIT 1', pid);
@@ -2086,7 +2197,16 @@ function createStore(rootDir) {
     }
     audit('关联手机号', (p.publish_no || ('#' + pid)) + ' · ' + (p.name || ''), (isNew ? '自动注册并' : '') + '过户给手机号 ' + maskMobile(m));
     try { message(uid, '订单已过户到你的账号', '订单 ' + (p.publish_no || ('#' + pid)) + ' 已关联到手机号 ' + m + (isNew ? '，初始密码 12345678，请及时修改。' : '。')); } catch (e) {}
-    return { ok: true, user: { id: uid, mobile: m, nickname: u.nickname || '', is_new: isNew }, product_id: pid };
+    /* 过户完成后，把原手机号账号直接从平台删除（超级管理员账号保留） */
+    let removedOld = null;
+    try {
+      const oid = Number(owner.id) || 0;
+      if (oid && oid !== uid && oid !== 1 && Number(owner.is_admin) !== 1) {
+        const dr = adminDeleteUser(oid);
+        if (dr && dr.ok) removedOld = oid;
+      }
+    } catch (e) { removedOld = null; }
+    return { ok: true, user: { id: uid, mobile: m, nickname: u.nickname || '', is_new: isNew }, product_id: pid, removed_old_user: removedOld };
   }
   function adminUpdateProduct(id, b) {
     const p = getProductById(id);
@@ -2168,6 +2288,36 @@ function createStore(rootDir) {
       run('UPDATE products SET payload=? WHERE id=?', JSON.stringify(merged), id);
     }
     if (nextStatus) {
+      /* 后台标记「已完结」：存在进行中订单时走完单流程，冻结租金才会真正转入号主可用余额 */
+      if (nextStatus === 'done') {
+        const act = get('SELECT * FROM orders WHERE product_id=? AND pay_status>0 AND refund_status<>2 AND state IN (1,2,20,26,50,52) ORDER BY id DESC LIMIT 1', id);
+        if (act) {
+          const done = completeOrder(act.id, '后台标记已完结');
+          if (done && done.ok === false) return done;
+        }
+      }
+      /* 后台标记「进行中」：商品关联的订单同步转为租赁中并冻结租金（线下订单往往是未支付状态） */
+      if (nextStatus === 'renting') {
+        const act = get('SELECT * FROM orders WHERE product_id=? AND pay_status>0 AND refund_status<>2 AND state IN (1,2,20,26,50,52) ORDER BY id DESC LIMIT 1', id);
+        if (act) {
+          holdRent(act);
+          holdShareholder(act);
+        } else {
+          const pend = get('SELECT * FROM orders WHERE product_id=? AND pay_status=0 AND state=0 AND refund_status<>2 ORDER BY id DESC LIMIT 1', id);
+          if (pend) {
+            const nowTs = Math.floor(Date.now() / 1000);
+            const nowText = nowStr();
+            run("UPDATE orders SET state=20, order_status=20, pay_status=1, pay_type=IFNULL(NULLIF(pay_type,0),3), "
+              + "paytime=IFNULL(NULLIF(paytime,''),?), paytime_ts=IFNULL(NULLIF(paytime_ts,0),?), start_ts=?, lease_expire_ts=?, "
+              + "freight_status=1, pay_cents=rent_cents+deposit_cents, updated_at=? WHERE id=?",
+              nowText, nowTs, nowTs, nowTs + Number(pend.hours || 24) * 3600, nowText, pend.id);
+            const fresh = get('SELECT * FROM orders WHERE id=?', pend.id);
+            holdRent(fresh);
+            holdShareholder(fresh);
+            syncProductForOrder(fresh);
+          }
+        }
+      }
       const settle = settleProductStatus(id, nextStatus);
       if (settle && settle.ok === false) return settle;
       run('UPDATE products SET status=?, updated_at=?, reviewed_at=CASE WHEN ?=? THEN ? ELSE reviewed_at END WHERE id=?',
@@ -2183,56 +2333,70 @@ function createStore(rootDir) {
     db.exec(`CREATE TABLE IF NOT EXISTS product_settlements (
       product_id INTEGER PRIMARY KEY, seller_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'held', created TEXT NOT NULL, updated TEXT NOT NULL);`);
+    try { run("ALTER TABLE product_settlements ADD COLUMN source TEXT NOT NULL DEFAULT 'order'"); } catch (e) {}
+    try { run("ALTER TABLE product_settlements ADD COLUMN rent_cents INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
   }
+  /* 商品状态结算记录：有订单时冻结/解冻一律由订单驱动（holdRent / releaseRent / voidRent），这里只维护记录；
+     没有关联订单（线下出租）时，按「商品价 + 押金」冻结号主，完结时解冻并把商品价转入可用余额 */
   function settleProductStatus(productId, nextStatus) {
     try {
       ensureSettlementTable();
       const p = getProductById(productId);
       if (!p) return null;
-      if (String(p.status || '') === String(nextStatus || '')) return null;
       const sellerId = Number(p.user_id || 0);
-      const amount = Math.max(0, Number(p.price_cents || 0));
       const rec = get('SELECT * FROM product_settlements WHERE product_id=?', productId);
       const now = nowStr();
-      const log = (kind, type, delta, remark) => {
-        const bal = Number((userById(sellerId) || {}).balance_cents || 0);
-        run('INSERT INTO wallet_logs(user_id,kind,type,amount_cents,balance_after_cents,order_id,order_no,remark,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
-          sellerId, kind, type, delta, bal, 0, p.publish_no || '', remark, now);
+      const order = get('SELECT * FROM orders WHERE product_id=? AND pay_status>0 AND refund_status<>2 AND state IN (1,2,20,26,50,52) ORDER BY id DESC LIMIT 1', productId);
+      const heldIncome = get("SELECT 1 AS x FROM rental_income r JOIN orders o ON o.id=r.order_id WHERE o.product_id=? AND r.status='held' LIMIT 1", productId);
+      const anyIncome = get("SELECT 1 AS x FROM rental_income r JOIN orders o ON o.id=r.order_id WHERE o.product_id=? AND r.status<>'void' LIMIT 1", productId);
+      const rentCents = order ? Math.max(0, Number(order.rent_cents || 0)) : Math.max(0, Number(p.price_cents || 0));
+      const depositCents = order ? Math.max(0, Number(order.deposit_cents || 0)) : Math.max(0, Number(p.deposit_cents || 0));
+      const amount = rentCents + depositCents;
+      const offlineHeld = !!(rec && rec.status === 'held' && rec.source === 'offline' && Number(rec.amount_cents) > 0);
+      const upsert = (status, src, amt, rent) => {
+        const cents = amt === undefined ? amount : amt;
+        const rentVal = rent === undefined ? rentCents : rent;
+        if (rec) run('UPDATE product_settlements SET seller_id=?, amount_cents=?, rent_cents=?, status=?, source=?, updated=? WHERE product_id=?', sellerId, cents, rentVal, status, src, now, productId);
+        else run('INSERT INTO product_settlements(product_id,seller_id,amount_cents,rent_cents,status,source,created,updated) VALUES(?,?,?,?,?,?,?,?)', productId, sellerId, cents, rentVal, status, src, now, now);
       };
       if (nextStatus === 'renting') {
-        if (rec && rec.status === 'held') return { ok: true };
-        const back = rec && rec.status === 'released' ? Number(rec.amount_cents || 0) : 0;
-        if (back > 0) {
-          const su = userById(sellerId) || {};
-          if (Number(su.balance_cents || 0) < back) return { ok: false, msg: '号主可用余额不足，无法将已结算订单改回进行中' };
-          run('UPDATE users SET balance_cents=balance_cents-?, frozen_cents=frozen_cents+? WHERE id=?', back, back, sellerId);
-          log('rent_refreeze', 9, back, '订单改回进行中 · 可用余额重新冻结');
-        } else if (amount > 0) {
-          run('UPDATE users SET frozen_cents=frozen_cents+? WHERE id=?', amount, sellerId);
-          log('rent_freeze', 9, amount, '订单进行中 · 租金转入冻结余额');
+        if (order || heldIncome) {
+          /* 订单已托管租金：之前线下冻结的金额先退回，避免与订单冻结重复 */
+          if (offlineHeld) run('UPDATE users SET frozen_cents=MAX(frozen_cents-?,0) WHERE id=?', rec.amount_cents, rec.seller_id);
+          upsert('held', 'order');
+          return { ok: true };
         }
-        const heldAmount = back > 0 ? back : amount;
-        if (rec) run("UPDATE product_settlements SET seller_id=?, amount_cents=?, status='held', updated=? WHERE product_id=?", sellerId, heldAmount, now, productId);
-        else run('INSERT INTO product_settlements(product_id,seller_id,amount_cents,status,created,updated) VALUES(?,?,?,?,?,?)', productId, sellerId, heldAmount, 'held', now, now);
-        audit('订单转进行中', (p.publish_no || ('#' + productId)), '租金 ' + yuan(amount) + ' 转入号主冻结余额');
+        /* 没有关联订单：线下出租，按「商品价 + 押金」冻结（已冻结则不重复加钱） */
+        if (!offlineHeld && amount > 0 && sellerId > 0) {
+          run('UPDATE users SET frozen_cents=frozen_cents+? WHERE id=?', amount, sellerId);
+          const after = userById(sellerId);
+          try {
+            run('INSERT INTO wallet_logs(user_id,kind,type,amount_cents,balance_after_cents,order_id,order_no,remark,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+              sellerId, 'rent_freeze', 9, amount, Number(after && after.frozen_cents) || 0, 0, String(p.publish_no || ''), '商品进行中 · 租金与押金转入冻结余额', now);
+          } catch (e) {}
+          message(sellerId, '租金与押金已冻结', '商品「' + (p.name || '') + '」已标记进行中，租金 ¥' + yuan(rentCents) + (depositCents > 0 ? ' + 押金 ¥' + yuan(depositCents) : '') + ' 已计入冻结金额，后台完结后商品价转入可用余额。');
+        }
+        upsert('held', 'offline');
         return { ok: true };
       }
       if (nextStatus === 'done') {
-        if (!rec || rec.status !== 'held' || !rec.amount_cents) return { ok: true };
-        run('UPDATE users SET frozen_cents=MAX(frozen_cents-?,0), balance_cents=balance_cents+? WHERE id=?', rec.amount_cents, rec.amount_cents, sellerId);
-        run("UPDATE product_settlements SET status='released', updated=? WHERE product_id=?", now, productId);
-        log('rent_release', 1, rec.amount_cents, '订单已完结 · 冻结租金转入可用余额');
-        audit('订单已完结', (p.publish_no || ('#' + productId)), '冻结租金 ' + yuan(rec.amount_cents) + ' 转入可用余额');
-        return { ok: true };
-      }
-      if (nextStatus === 'active') {
-        if (rec && rec.status === 'held' && rec.amount_cents) {
-          run('UPDATE users SET frozen_cents=MAX(frozen_cents-?,0) WHERE id=?', rec.amount_cents, sellerId);
-          log('rent_unfreeze', 8, -rec.amount_cents, '订单改回在售 · 冻结租金已退回');
+        if (offlineHeld) {
+          const credit = Number(rec.rent_cents) > 0 ? Number(rec.rent_cents) : rentCents;
+          run('UPDATE users SET frozen_cents=MAX(frozen_cents-?,0) WHERE id=?', rec.amount_cents, rec.seller_id);
+          if (!anyIncome) {
+            const result = adjustBalance(rec.seller_id, credit, 'sale_income', 1, '商品完结 · 租金到账 ' + (p.publish_no || p.name || ''), 0, String(p.publish_no || ''));
+            if (!result.ok) return { ok: false, msg: result.msg };
+            message(rec.seller_id, '租金已到账', '商品「' + (p.name || '') + '」已完结，租金 ¥' + yuan(credit) + ' 已转入可用余额。');
+          }
+          upsert('released', 'offline', rec.amount_cents, credit);
+          return { ok: true };
         }
-        if (rec) run("UPDATE product_settlements SET status='void', updated=? WHERE product_id=?", now, productId);
+        upsert('released', rec && rec.source === 'offline' ? 'offline' : 'order', rec ? Number(rec.amount_cents) : amount, rec && Number(rec.rent_cents) > 0 ? Number(rec.rent_cents) : rentCents);
         return { ok: true };
       }
+      /* 在售 / 下架 / 驳回 / 待审核：线下冻结的租金与押金退回 */
+      if (offlineHeld) run('UPDATE users SET frozen_cents=MAX(frozen_cents-?,0) WHERE id=?', rec.amount_cents, rec.seller_id);
+      if (rec) run("UPDATE product_settlements SET status='void', updated=? WHERE product_id=?", now, productId);
       return { ok: true };
     } catch (e) { return { ok: false, msg: '结算失败：' + (e && e.message ? e.message : e) }; }
   }
@@ -2267,7 +2431,7 @@ function createStore(rootDir) {
     const q = String(o.q || '').trim().toLowerCase();
     if (q) rows = rows.filter(x => {
       const b = userById(x.user_id) || {}; const s = userById(x.seller_user_id) || {};
-      return [x.order_no, x.product_name, x.game, b.nickname, s.nickname, x.credentials].join(' ').toLowerCase().includes(q);
+      return [x.order_no, x.product_name, x.game, b.nickname, s.nickname, b.mobile, s.mobile, x.credentials].join(' ').toLowerCase().includes(q);
     });
     if (o.status) rows = rows.filter(x => (STATE_TEXT[String(x.state)] || '') === o.status || (o.status === '进行中' && [1, 2, 20, 26, 50, 52].includes(Number(x.state))));
     const p = Math.max(1, Number(o.page) || 1), ps = Math.min(100, Math.max(1, Number(o.pageSize) || 10));
@@ -2278,7 +2442,11 @@ function createStore(rootDir) {
   function orderExportLine(x) {
     let snap = {};
     try { snap = JSON.parse(x.snapshot || '{}') || {}; } catch (e) {}
-    const info = (snap.product && snap.product.info) || snap.info || {};
+    let info = (snap.product && snap.product.info) || snap.info || {};
+    if (!info || !Object.keys(info).length) {
+      const prod = get('SELECT payload FROM products WHERE id=?', Number(x.product_id) || 0);
+      if (prod) { try { info = JSON.parse(prod.payload || '{}') || {}; } catch (e) { info = {}; } }
+    }
     const digits = (v) => String(v == null ? '' : v).replace(/[^\d]/g, '');
     const gold = info.gold_coin != null && String(info.gold_coin).trim() !== '' ? String(info.gold_coin).trim() : '0';
     let flow = '';
@@ -2288,11 +2456,12 @@ function createStore(rootDir) {
     const trio = digits(info.insurance_slots) + digits(info.stamina) + digits(info.carry_weight);
     let aw = info.awm != null && String(info.awm).trim() !== '' ? String(info.awm).trim() : (info.aw != null && String(info.aw).trim() !== '' ? String(info.aw).trim() : '');
     aw = aw ? aw.replace(/^aw/i, '') : '';
+    aw = aw.replace(/[^\d]/g, '');
+    if (aw === '0') aw = '';
     let knife = String(info.knife_skin || '').trim();
     if (['无', '没有', '暂无', '-', '0'].includes(knife)) knife = '';
-    const parts = [x.order_no, '纯' + gold, '流' + flow, trio, 'aw' + aw];
-    if (knife) parts.push(knife);
-    return parts.join('  ');
+    const flowText = (!flow || Number(flow) === 0) ? '盲盒' : flow;
+    return [String(x.order_no), '纯' + gold, '流' + flowText, trio, aw ? 'AW' + aw : '', knife].filter(Boolean).join(' ');
   }
   function exportOrdersText(opts) {
     const o = opts || {};
@@ -2300,10 +2469,47 @@ function createStore(rootDir) {
     const q = String(o.q || '').trim().toLowerCase();
     if (q) rows = rows.filter(x => {
       const b = userById(x.user_id) || {}; const s = userById(x.seller_user_id) || {};
-      return [x.order_no, x.product_name, x.game, b.nickname, s.nickname, x.credentials].join(' ').toLowerCase().includes(q);
+      return [x.order_no, x.product_name, x.game, b.nickname, s.nickname, b.mobile, s.mobile, x.credentials].join(' ').toLowerCase().includes(q);
     });
     if (o.status) rows = rows.filter(x => (STATE_TEXT[String(x.state)] || '') === o.status || (o.status === '进行中' && [1, 2, 20, 26, 50, 52].includes(Number(x.state))));
     return rows.map(orderExportLine).join('\n');
+  }
+  function productExportLine(p) {
+    let info = {};
+    try { info = JSON.parse(p.payload || '{}') || {}; } catch (e) { info = {}; }
+    const digits = (v) => String(v == null ? '' : v).replace(/[^\d]/g, '');
+    const gold = info.gold_coin != null && String(info.gold_coin).trim() !== '' ? String(info.gold_coin).trim() : '0';
+    let flow = '';
+    for (const k of ['total_assets', 'flow_coin', 'flow', 'liquid_coin', 'coin_flow', 'flowable_coin', 'liquid', 'flow_money']) {
+      if (info[k] != null && String(info[k]).trim() !== '') { flow = String(info[k]).trim(); break; }
+    }
+    const trio = digits(info.insurance_slots) + digits(info.stamina) + digits(info.carry_weight);
+    let aw = digits(info.awm);
+    if (aw === '0') aw = '';
+    let knife = String(info.knife_skin || '').trim();
+    if (['无', '没有', '暂无', '-', '0'].includes(knife)) knife = '';
+    const flowText = (!flow || Number(flow) === 0) ? '盲盒' : flow;
+    return [String(p.publish_no || ('#' + p.id)), '纯' + gold, '流' + flowText, trio, aw ? 'AW' + aw : '', knife].filter(Boolean).join(' ');
+  }
+  function exportProductById(id) {
+    const row = get('SELECT * FROM products WHERE id=?', Number(id) || 0);
+    return row ? productExportLine(row) : '';
+  }
+  function exportProductsText(opts) {
+    const o = opts || {};
+    let rows = all("SELECT * FROM products ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, id DESC");
+    const q = String(o.q || '').trim().toLowerCase();
+    if (q) rows = rows.filter(p => {
+      const seller = userById(p.user_id) || {};
+      return [p.name, String(p.id), p.publish_no, p.account, p.game, String(p.user_id),
+        seller.mobile, seller.nickname, seller.username].join(' ').toLowerCase().includes(q);
+    });
+    const stMap = { '待审核': 'pending', '正常': 'active', '在售': 'active', '进行中': 'renting', '已完结': 'done', '已下架': 'offline', '已驳回': 'rejected' };
+    if (o.status) {
+      const st = stMap[o.status] || o.status;
+      rows = rows.filter(p => p.status === st);
+    }
+    return rows.map(productExportLine).filter(Boolean).join('\n');
   }
   function mapAdminOrder(x) {
     const income=incomeOf(x.id);
@@ -2396,6 +2602,8 @@ function createStore(rootDir) {
     if ([6,-1].includes(Number(fresh.state))) voidShareholder(fresh);
     const credited = fresh.state===3 ? releaseRent(fresh) : 0;
     if (fresh.state===3) releaseShareholder(fresh);
+    /* 后台改订单状态同样要同步商品状态：进行中→下架主页，已完结→done，取消→回在售 */
+    syncProductForOrder(fresh);
     if (statusChanged && fresh.user_id) {
       try { message(fresh.user_id, '订单状态已更新', '订单 ' + newOrderNo + ' 状态已更新为「' + statusChanged + '」。'); } catch (e) {}
     }
@@ -2407,6 +2615,17 @@ function createStore(rootDir) {
     if (!o) return { ok: false, msg: '订单不存在' };
     if(incomeOf(o.id)?.status==='held')return {ok:false,msg:'租金冻结中，请先完结或退款'};
     run('DELETE FROM orders WHERE id=?', id);
+    /* 订单删除后：商品若仍卡在进行中且无其它有效订单，恢复在售 */
+    try {
+      const prod = getProductById(o.product_id);
+      if (prod && prod.status === 'renting') {
+        const other = get('SELECT id FROM orders WHERE product_id=? AND pay_status>0 AND refund_status<>2 AND state IN (1,2,20,26,50,52) LIMIT 1', o.product_id);
+        if (!other) {
+          run("UPDATE products SET status='active', updated_at=? WHERE id=?", nowStr(), o.product_id);
+          settleProductStatus(o.product_id, 'active');
+        }
+      }
+    } catch (e) {}
     audit('删除订单', o.order_no, o.product_name || '');
     return { ok: true };
   }
@@ -2464,7 +2683,7 @@ function createStore(rootDir) {
     findUserByMobile, findUserByAccount, userById, createSession, userByToken,
     registerUser, loginUser, loginByMobileCode, resetPassword, changePassword, adjustBalance,
     setUserIp, isBlacklisted, addBlacklistEntry, listBlacklist, removeBlacklist, adminBlacklistUser,
-    exportOrdersText, orderExportLine,
+    exportOrdersText, orderExportLine, exportProductsText, productExportLine, exportProductById,
     isRealnameVerified, maskIdcard, myAuthData, userProfileData, markRealnameVerified, idcardUsedByOther,
     saveProduct, ensureProductQr, listActiveProducts, getProductById, toProduct, parsePayload, cleanInfo, parseHours, myProducts, favCount, isFav,
     listMediaImages, getMediaImage, getDefaultMediaImage, defaultAccountImageUrl, addMediaImage, setDefaultMediaImage, deleteMediaImage,

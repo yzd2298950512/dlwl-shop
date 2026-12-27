@@ -135,7 +135,10 @@
 
     function syncAdminEntry() {
         var link = document.getElementById('admin-entry-link');
-        if (!isOfflineSuperAdmin()) {
+        // 已经嵌在后台浮层（iframe）里时不再重复显示入口
+        var embedded = false;
+        try { embedded = window.self !== window.top; } catch (e) { embedded = true; }
+        if (embedded || !isOfflineSuperAdmin()) {
             if (link) link.style.display = 'none';
             return;
         }
@@ -148,9 +151,17 @@
             link = document.createElement('a');
             link.id = 'admin-entry-link';
             link.href = '/admin';
-            link.target = '_blank';
-            link.rel = 'noopener';
             link.title = '进入本地管理后台（仅超级管理员可见）';
+            link.addEventListener('click', function (ev) {
+                // 在当前页面打开后台：优先用站内浮层（admin-entry.js 提供），否则同标签页跳转，不新开浏览器窗口
+                if (typeof window.__dlOpenAdmin === 'function') {
+                    ev.preventDefault();
+                    window.__dlOpenAdmin();
+                    return;
+                }
+                ev.preventDefault();
+                window.location.href = '/admin';
+            });
             link.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;flex:0 0 13px"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.54 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15.1 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.46 9c.13.61.66 1.03 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03Z"/></svg><span>管理后台</span>';
             link.setAttribute('style', [
                 'position:absolute', 'z-index:9998', 'display:none', 'align-items:center', 'gap:5px',
@@ -364,7 +375,7 @@
         function clean() {
             try {
                 var addBtn = document.querySelector('button[aria-label="添加联系人或创建群聊"]');
-                if (addBtn && addBtn.parentNode) addBtn.parentNode.removeChild(addBtn);
+                if (addBtn) addBtn.style.display = 'none';
                 var nodes = document.querySelectorAll('button, [role="button"]');
                 for (var i = 0; i < nodes.length; i++) {
                     var t = String(nodes[i].textContent || '').replace(/\s+/g, '');
@@ -383,6 +394,35 @@
         if (window.MutationObserver) {
             try { new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
         }
+    })();
+
+    // 按域名限制发布端口：dlwl=DL(客服/普通) / tk=TK / jk=JK；其他域名不出现 TK/JK
+    (function sitePortLock() {
+        var host = String(location.hostname || '').toLowerCase();
+        function info() {
+            try { return JSON.parse(localStorage.getItem('userinfo') || 'null') || {}; } catch (e) { return {}; }
+        }
+        function allowed() {
+            if (host === 'tk.zlczg.com') return ['TK'];
+            if (host === 'jk.zlczg.com') return ['JK'];
+            if (host === 'dlwl.zlczg.com') {
+                var u = info();
+                var admin = Number(u.is_admin) === 1 || /管理员/.test(String(u.role || ''));
+                var mobile = String(u.mobile || u.phone || '');
+                if (!admin || mobile === '13658514546') return ['DL'];
+                return ['A', 'B', 'C', 'DL'];
+            }
+            return ['A', 'B', 'C'];
+        }
+        function apply() {
+            var list = allowed();
+            var nodes = document.querySelectorAll('.el-cascader-node');
+            for (var i = 0; i < nodes.length; i++) {
+                var t = String(nodes[i].textContent || '').trim();
+                if (t && list.indexOf(t) < 0) nodes[i].style.display = 'none';
+            }
+        }
+        setInterval(apply, 700);
     })();
 
     // 离线版标记

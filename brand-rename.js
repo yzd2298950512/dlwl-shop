@@ -1,8 +1,8 @@
-/* 按访问域名替换品牌名：tk.zlczg.com → 天空，jk.zlczg.com → 极客；其余域名不做任何改动 */
+/* 按访问域名替换品牌名：tk.zlczg.com → 天空，jk.zlczg.com → 极氪；其余域名不做任何改动 */
 (function () {
   'use strict';
   if (window.__DL_BRAND_RENAME__) return;
-  var BRANDS = { 'tk.zlczg.com': '天空', 'jk.zlczg.com': '极客' };
+  var BRANDS = { 'tk.zlczg.com': '天空', 'jk.zlczg.com': '极氪' };
   var FROM = '东来';
   var host = String(location.hostname || '').toLowerCase();
   var brand = BRANDS[host];
@@ -13,7 +13,7 @@
   var SKIP = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TITLE: 1 };
   var LOGOS = {
     '天空': { logo: '/webStatic/brand-sky-logo.png', night: '/webStatic/brand-sky-logo-night.png' },
-    '极客': { logo: '/webStatic/brand-jk-logo.png', night: '/webStatic/brand-jk-logo-night.png' }
+    '极氪': { logo: '/webStatic/brand-jk-logo-v2.png', night: '/webStatic/brand-jk-logo-night-v2.png' }
   };
   var brandLogo = LOGOS[brand];
 

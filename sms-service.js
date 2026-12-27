@@ -41,6 +41,7 @@ module.exports = function createSms(store, sender) {
     const user=store.findUserByMobile(mobile);
     if(event==='register' && user)return '该手机号已注册，请直接登录';
     if(event==='scanbuy'){ if(user && user.status==='禁用')return '该号码无法使用此功能'; }
+    else if(event==='mobilelogin'){ if(user && user.status==='禁用')return '该号码无法使用此功能'; }
     else if(event!=='register' && (!user || user.status==='禁用'))return '该号码无法使用此功能';
     try {
       const dispatch=sender || dispatchLocal;

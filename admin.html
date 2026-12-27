@@ -439,7 +439,7 @@
           <div class="toolbar-left">
             <div class="search-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
-              <input class="input" id="orderSearch" placeholder="搜索订单号 / 商品 / 买家 / 卖家 / 账号"/>
+              <input class="input" id="orderSearch" placeholder="搜索订单号 / 商品 / 买家 / 卖家 / 手机号 / 账号"/>
             </div>
             <select class="select" id="orderStatusFilter">
               <option value="">全部状态</option><option value="待支付">待支付</option><option value="进行中">进行中</option><option value="已完成">已完成</option><option value="已取消">已取消</option><option value="退款中">退款中</option>
@@ -506,10 +506,10 @@
           <div class="toolbar-left">
             <div class="search-box">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
-              <input class="input" id="accountSearch" placeholder="搜索订单编号 / 名称 / 登录账号 / 卖家"/>
+              <input class="input" id="accountSearch" placeholder="搜索订单编号 / 名称 / 登录账号 / 卖家手机号"/>
             </div>
             <select class="select" id="accountStatusFilter"><option value="">全部状态</option><option value="在售">在售</option><option value="进行中">进行中</option><option value="已完结">已完结</option></select>
-            <button class="btn btn-ghost" id="accountReset">重置</button>
+            <button class="btn btn-ghost" id="accountReset">重置</button><button class="btn btn-primary" id="accountExportBtn" type="button">一键导出订单信息</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -623,12 +623,13 @@
           <div class="toolbar-left">
             <div>
               <strong style="font-size:14px;color:#172033">QQ群</strong>
-              <div class="page-sub" style="margin:4px 0 0">上传QQ群图片和对应链接，每上传一个需要填写对应的链接编号</div>
+              <div class="page-sub" style="margin:4px 0 0">添加QQ群链接和对应编号，每添加一个需要填写对应的链接编号</div>
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             <button class="btn btn-ghost" id="reloadQqGroupsBtn" type="button">刷新列表</button>
-            <button class="btn btn-primary" id="uploadQqGroupBtn" type="button">＋ 上传QQ群</button>
+            <button class="btn btn-ghost" id="batchQqGroupBtn" type="button">批量添加</button>
+            <button class="btn btn-primary" id="uploadQqGroupBtn" type="button">＋ 添加QQ群</button>
           </div>
         </div>
         <div class="panel">
@@ -904,7 +905,7 @@
     mask.style.cssText = 'position:fixed;inset:0;background:rgba(8,20,45,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
     mask.innerHTML = '<div style="background:#fff;border-radius:16px;max-width:760px;width:100%;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.3)">'
       + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="font-size:16px">导出订单数据（共 ' + count + ' 条）</b><button type="button" class="link-btn" id="exportCloseBtn">关闭</button></div>'
-      + '<div style="font-size:12px;color:#8a96ad;margin-bottom:10px">格式：订单编号  纯币数量  流动数量  保险体力负重  aw子弹数量  刀皮（有则填）</div>'
+      + '<div style="font-size:12px;color:#8a96ad;margin-bottom:10px">格式：编号 纯币 流动资产 保险体力负重 AWM数量 近战武器（每项用空格分隔，流动资产为 0 时显示「流盲盒」），例如 A122501 纯100 流200 977 AW131 北极星暗星</div>'
       + '<textarea id="exportTextBox" readonly style="width:100%;height:320px;border:1px solid #dbe3f0;border-radius:10px;padding:12px;font-size:13px;line-height:1.9;font-family:Consolas,Menlo,monospace;white-space:pre;overflow:auto;resize:vertical;box-sizing:border-box;background:#f8fbff;color:#243049">' + (text ? esc(text) : '暂无可导出的订单数据') + '</textarea>'
       + '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-ghost" id="exportSelectBtn">全选</button><button type="button" class="btn btn-primary" id="exportCopyBtn">复制全部</button></div></div>';
     document.body.appendChild(mask);
@@ -927,6 +928,15 @@
       api('/orders/export?q=' + encodeURIComponent(ordersState.q || '') + '&status=' + encodeURIComponent(ordersState.status || '')).then(function(d){
         showOrderExportModal(d.text || '', d.count || 0);
       }).catch(function(e){ toast(e.message, 'err'); });
+    });
+  })();
+  (function(){
+    var ab = $('accountExportBtn');
+    if(ab) ab.addEventListener('click', function(){
+      ab.disabled = true;
+      api('/accounts/export?q=' + encodeURIComponent(accountsState.q || '') + '&status=' + encodeURIComponent(accountsState.status || '')).then(function(d){
+        showOrderExportModal(d.text || '', d.count || 0);
+      }).catch(function(e){ toast(e.message, 'err'); }).finally(function(){ ab.disabled = false; });
     });
   })();
 
@@ -1473,7 +1483,7 @@
       submitText: '关联并过户',
       body: '<form id="linkMobileForm" class="form-grid" autocomplete="off">' +
         '<div class="form-item full"><label>手机号</label><input class="input" name="mobile" type="tel" maxlength="11" placeholder="请输入 11 位手机号"/></div>' +
-        '<div class="form-hint" style="grid-column:1/-1">该手机号未注册时会自动创建平台账号，初始密码 <b>12345678</b>；关联后该订单将过户到该用户名下，后续租金收益归该用户。仅管理员发布的订单可关联。</div>' +
+        '<div class="form-hint" style="grid-column:1/-1">该手机号未注册时会自动创建平台账号，初始密码 <b>12345678</b>；关联后该订单将过户到该用户名下，后续租金收益归该用户。不限制关联次数，每次关联后原手机号账号将从平台删除。</div>' +
         '</form>',
       onSubmit: function(){
         var f = $('linkMobileForm');
@@ -1501,6 +1511,7 @@
     ops += '<button class="link-btn" data-link-mobile="' + a.id + '">关联手机号</button>';
     ops += '<button class="link-btn" data-qr="' + a.id + '">二维码</button>';
     ops += '<button class="link-btn danger" data-del-account="' + a.id + '">删除</button>';
+    ops += '<button class="link-btn" data-export-account="' + a.id + '">导出</button>';
     return ops;
   }
   function manageVouchers(account){
@@ -1563,6 +1574,17 @@
         if (a) openProductModal(a, reload);
       });
     });
+    body.querySelectorAll('[data-export-account]').forEach(function(b){
+      b.addEventListener('click', function(){
+        var a = state.list.find(function(x){ return x.id === Number(b.getAttribute('data-export-account')); });
+        if (!a) return;
+        api('/accounts/' + a.id + '/export').then(function(d){
+          var txt = (d && d.text) || '';
+          if (!txt) { toast('该订单没有可导出的信息', 'err'); return; }
+          copyPlainText(txt).then(function(){ toast('已复制：' + txt, 'ok'); }, function(){ toast('复制失败，内容：' + txt, 'err'); });
+        }).catch(function(e){ toast(e.message, 'err'); });
+      });
+    });
     body.querySelectorAll('[data-del-account]').forEach(function(b){
       b.addEventListener('click', function(){
         var a = state.list.find(function(x){ return x.id === Number(b.getAttribute('data-del-account')); });
@@ -1603,7 +1625,7 @@
     aScroll.style.display = '';
     $('accountsBody').innerHTML = list.map(function(a){
       return '<tr>' +
-        '<td class="mono">' + esc(a.publish_no || ('#' + a.id)) + '</td>' +
+        '<td class="mono"' + (a.seller_is_ordinary ? ' style="color:#d4380d;font-weight:700"' : '') + '>' + esc(a.publish_no || ('#' + a.id)) + '</td>' +
         '<td><div class="cell-main">' + esc(a.seller || '—') + '</div>' + (a.name ? '<div class="cell-sub">' + esc(a.name) + '</div>' : '') + '</td>' +
         '<td class="mono">' + esc(a.seller_mobile || '—') + '</td>' +
         '<td class="money">' + money(a.price) + '</td>' +
@@ -1625,6 +1647,102 @@
     $('accountSearch').value = ''; $('accountStatusFilter').value = '';
     accountsState.q = ''; accountsState.status = ''; accountsState.page = 1; loadAccounts();
   });
+  /* 账号图片：支持本地选图上传（可多选），自动把地址追加到多行文本框，并显示缩略图 */
+  function bindListingImages(){
+    var form = $('productForm');
+    if (!form) return;
+    var ta = form.querySelector('[name="images"]');
+    var pick = form.querySelector('#imagesPickBtn');
+    var input = form.querySelector('#imagesFileInput');
+    var preview = form.querySelector('#imagesPreview');
+    if (!ta || !pick || !input || !preview) return;
+    var urls = function(){
+      return String(ta.value || '').split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
+    };
+    var render = function(){
+      preview.innerHTML = '';
+      urls().forEach(function(u, i){
+        var box = document.createElement('div');
+        box.style.cssText = 'position:relative;width:64px;height:64px;border:1px solid #e3e8f2;border-radius:8px;overflow:hidden;background:#f7f9fd';
+        var img = document.createElement('img');
+        img.src = u;
+        img.style.cssText = 'width:100%;height:100%;object-fit:cover';
+        img.onerror = function(){ img.style.visibility = 'hidden'; };
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.textContent = '×';
+        del.title = '删除这张';
+        del.style.cssText = 'position:absolute;top:2px;right:2px;width:18px;height:18px;padding:0;border:none;border-radius:9px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;line-height:18px;cursor:pointer';
+        del.onclick = function(){
+          var list = urls();
+          list.splice(i, 1);
+          ta.value = list.join('\n');
+          render();
+        };
+        box.appendChild(img);
+        box.appendChild(del);
+        preview.appendChild(box);
+      });
+    };
+    pick.onclick = function(){ input.click(); };
+    input.onchange = function(){
+      var files = Array.prototype.slice.call(input.files || []);
+      if (!files.length) return;
+      var oldText = pick.textContent;
+      pick.disabled = true;
+      pick.textContent = '上传中…';
+      Promise.all(files.map(function(f){
+        return uploadImageFile(f).then(function(url){ return url; }, function(e){ toast(e.message, 'err'); return ''; });
+      })).then(function(list){
+        var added = list.filter(Boolean);
+        if (added.length) {
+          ta.value = urls().concat(added).join('\n');
+          render();
+          toast('已添加 ' + added.length + ' 张图片', 'ok');
+        }
+        pick.disabled = false;
+        pick.textContent = oldText;
+        input.value = '';
+      });
+    };
+    ta.addEventListener('input', render);
+    render();
+  }
+  /* 租金自动估价：改动「纯币 / 纯币比例 / 额外物品数量」时，按发布页同一套估价规则重算租金 */
+  function bindListingAutoPrice(){
+    var form = $('productForm');
+    if (!form) return;
+    var field = function(k){ return form.querySelector('[data-listing-field="' + k + '"]'); };
+    var num = function(k){
+      var el = field(k);
+      var n = Number(String(el && el.value || '').replace(/[^\d.-]/g, ''));
+      return Number.isFinite(n) ? n : 0;
+    };
+    var round2 = function(n){ return Math.round((Number(n) || 0) * 100) / 100; };
+    var timer = null;
+    var calc = function(){
+      var priceEl = form.querySelector('[name="price"]');
+      if (!priceEl) return;
+      var rateRaw = String((field('coin_rate') || {}).value || '').trim();
+      var rate = Number(rateRaw);
+      if (rateRaw === '' || !Number.isFinite(rate) || rate < 35 || rate > 55) rate = 35;
+      var coin = round2(num('gold_coin') * 100 / rate);
+      var turtle = num('turtle_pack');
+      var pack = round2(num('awm') * 0.6 + num('blt') * 0.2 + num('six_head') * 1 + num('six_armor') * 2
+        + num('other_red_egg') * 6 + num('coffee_bean') * 3 + (turtle >= 10 ? turtle * 0.5 : turtle * 1)
+        + num('slot_9_trial_card') * 0);
+      var total = round2(coin + pack);
+      if (!(total > 0)) return;
+      priceEl.value = total.toFixed(2);
+    };
+    ['gold_coin', 'coin_rate', 'awm', 'blt', 'six_head', 'six_armor', 'other_red_egg', 'coffee_bean', 'turtle_pack', 'slot_9_trial_card'].forEach(function(k){
+      var el = field(k);
+      if (!el) return;
+      var run = function(){ clearTimeout(timer); timer = setTimeout(calc, 200); };
+      el.addEventListener('input', run);
+      el.addEventListener('change', run);
+    });
+  }
   function openProductModal(acc, onSaved){
     var info = acc.info || {};
     var v = function(k, def){ var x = info[k]; return x === undefined || x === null ? def : x; };
@@ -1646,7 +1764,7 @@
       '<div class="form-item"><label>游戏</label><input class="input" name="game" value="' + esc(acc.game || '') + '" placeholder="如 三角洲行动"/></div>' +
       '<div class="form-item"><label>状态</label><select class="select" name="status">' + ['在售','进行中','已完结'].map(function(r){ return '<option' + (acc.status === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') + '</select></div>' +
       '<div class="form-item"><label>租期（小时）</label><input class="input" name="hours" type="number" min="1" value="' + Number(acc.hours || 24) + '"/></div>' +
-      '<div class="form-item"><label>租金（元 / 租期）</label><input class="input" name="price" type="number" step="0.01" min="0" value="' + Number(acc.price || 0).toFixed(2) + '"/></div>' +
+      '<div class="form-item"><label>租金（元 / 租期）</label><input class="input" name="price" type="number" step="0.01" min="0" value="' + Number(acc.price || 0).toFixed(2) + '"/><div class="form-hint" style="margin-top:6px">修改下方「纯币」「纯币比例」或额外物品数量后，租金会自动按估价公式重算</div></div>' +
       '<div class="form-item"><label>押金（元）</label><input class="input" name="deposit" type="number" step="0.01" min="0" value="' + Number(acc.deposit || 0).toFixed(2) + '"/></div>' +
       '<div class="form-item"><label>游戏登录账号<em>*</em></label><input class="input" name="account" value="' + esc(acc.account || '') + '" placeholder="买家付款后可见"/></div>' +
       '<div class="form-item"><label>游戏登录密码<em>*</em></label><input class="input" name="password" value="' + esc(acc.password || '') + '" placeholder="买家付款后可见"/></div>' +
@@ -1686,12 +1804,21 @@
       inp('乌龟包（个）', 'turtle_pack', '0', 'number', 'any') +
       inp('3×3 体验卡（天）', 'slot_9_trial_card', '0', 'number', 'any') +
       sec('上架信息 · 账号图片') +
-      '<div class="form-item full"><label>账号图片（每行一个图片地址）</label><textarea class="textarea" name="images" placeholder="每行一个图片 URL">' + esc(imgs) + '</textarea></div>' +
+      '<div class="form-item full"><label>账号图片（可直接上传，也可每行粘贴一个图片地址）</label>' +
+      '<textarea class="textarea" name="images" placeholder="每行一个图片 URL" style="min-height:88px">' + esc(imgs) + '</textarea>' +
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="imagesPickBtn">上传图片</button>' +
+      '<input type="file" id="imagesFileInput" accept="image/png,image/jpeg,image/webp,image/gif" multiple style="display:none"/>' +
+      '<span class="form-hint" style="margin:0">支持多选，上传后自动追加到上方（PNG / JPG / WebP / GIF，单张不超过 8MB）</span>' +
+      '</div>' +
+      '<div id="imagesPreview" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"></div>' +
+      '</div>' +
       '<div class="form-hint" style="grid-column:1/-1">当前状态：' + esc(acc.status) + '。待审核账号需补全登录账号与密码后才能上架。</div>' +
       '</form>';
     openModal({
       title: '编辑订单 · ' + (acc.publish_no || ('#' + acc.id)) + ' · ' + acc.name,
       body: body, wide: true, submitText: '保存修改',
+      onMount: function(){ bindListingAutoPrice(); bindListingImages(); },
       onSubmit: function(){
         var f = $('productForm');
         var listing = {};
@@ -2057,50 +2184,83 @@
 
   /* ---------- QQ群管理 ---------- */
   var qqGroupsState = { list: [] };
+  function qqGroupBatchModal(){
+    openModal({
+      title: '批量添加QQ群',
+      submitText: '批量保存',
+      body: '<div class="form-grid">'
+        + '<div class="form-item full"><label>每行一条，可直接粘贴QQ群分享文本，如：点击链接加入群聊【A122501 未结算】：https://qm.qq.com/q/xxxx；也支持「编号 链接」</label>'
+        + '<textarea id="qqBatchInput" rows="10" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #dbe3f0;border-radius:10px;font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:1.8;resize:vertical" placeholder="点击链接加入群聊【A122501 未结算】：https://qm.qq.com/q/brHzOKLJWU\nDL122402 https://qm.qq.com/q/yyyy"></textarea></div>'
+        + '<div class="form-item full" id="qqBatchHint" style="padding:0;font-size:12px;color:#8a96ad">共 0 行</div>'
+        + '</div>',
+      onMount: function(){
+        var ta = $('qqBatchInput');
+        if (!ta) return;
+        var upd = function(){
+          var n = String(ta.value || '').split(/\r?\n/).filter(function(x){ return x.trim(); }).length;
+          var h = $('qqBatchHint');
+          if (h) h.textContent = '共 ' + n + ' 行';
+        };
+        ta.addEventListener('input', upd);
+      },
+      onSubmit: function(){
+        var raw = String(($('qqBatchInput') || {}).value || '');
+        var lines = raw.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+        if (!lines.length) return Promise.reject(new Error('请填写要批量添加的内容'));
+        function parseQqLine(line){
+          var link = '';
+          var lm = line.match(/https?:\/\/[^\s，,；;】)]+/i);
+          if (lm) link = lm[0];
+          var code = '';
+          var bm = line.match(/【([^】]+)】/);
+          if (bm) code = String(bm[1]).trim().split(/[\s,，]+/)[0] || '';
+          if (!code) {
+            var before = link ? line.slice(0, line.indexOf(link)) : line;
+            var ps = before.split(/[\s,，:：\t]+/).filter(Boolean);
+            if (ps.length) code = ps[ps.length - 1];
+          }
+          if (!code && link) code = '';
+          var sp = line.split(/[\s,，\t]+/).filter(Boolean);
+          if (!link && sp.length >= 2) { code = sp[0]; link = sp[1]; }
+          code = String(code || '').replace(/[【】：:，,]+$/g, '').trim();
+          return { code: code, link: link };
+        }
+        var items = [], bad = [];
+        lines.forEach(function(line, i){
+          var one = parseQqLine(line);
+          if (!one.code) { bad.push('第' + (i + 1) + '行未识别到链接编号'); return; }
+          if (!/^https?:\/\/\S+$/i.test(one.link)) { bad.push('第' + (i + 1) + '行未识别到有效链接'); return; }
+          items.push({ code: one.code, link: one.link });
+        });
+        if (bad.length) return Promise.reject(new Error(bad.slice(0, 3).join('；')));
+        if (!items.length) return Promise.reject(new Error('没有可提交的有效行'));
+        return api('/qq-groups/batch', { method: 'POST', body: { items: items } }).then(function(d){
+          var added = (d && d.added) || [], failed = (d && d.failed) || [];
+          loadQqGroups();
+          if (failed.length) {
+            return Promise.reject(new Error('成功 ' + added.length + ' 条，失败 ' + failed.length + ' 条：' + failed.slice(0, 3).map(function(f){ return f.code + ' ' + f.msg; }).join('；')));
+          }
+          closeModal();
+          toast('已批量添加 ' + added.length + ' 条QQ群', 'ok');
+        });
+      }
+    });
+  }
   function qqGroupUploadModal(){
     openModal({
-      title: '上传QQ群',
-      submitText: '上传',
+      title: '添加QQ群',
+      submitText: '保存',
       body: '<div class="form-grid">'
         + '<div class="form-item full"><label>链接编号 *</label><input class="input" id="qqCodeInput" type="text" maxlength="40" placeholder="例如 A122211" autocomplete="off"/></div>'
         + '<div class="form-item full"><label>链接 *</label><input class="input" id="qqLinkInput" type="text" maxlength="500" placeholder="https://..." autocomplete="off"/></div>'
-        + '<div class="form-item full"><label>图片 *</label><input class="input" id="qqImageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif"/></div>'
-        + '<div class="form-item full" id="qqImagePreview" style="padding:0"></div>'
         + '</div>',
-      onMount: function(){
-        var file = $('qqImageInput');
-        if (!file) return;
-        file.addEventListener('change', function(){
-          var f = (file.files || [])[0];
-          var box = $('qqImagePreview');
-          if (!f || !box) return;
-          var reader = new FileReader();
-          reader.onload = function(){
-            box.innerHTML = '<img src="' + reader.result + '" alt="预览" style="max-width:220px;max-height:220px;border:1px solid #e6ebf3;border-radius:10px;background:#fff"/>';
-          };
-          reader.readAsDataURL(f);
-        });
-      },
       onSubmit: function(){
         var code = String(($('qqCodeInput') || {}).value || '').trim();
         var link = String(($('qqLinkInput') || {}).value || '').trim();
-        var file = $('qqImageInput');
-        var f = file && file.files ? file.files[0] : null;
         if (!code) return Promise.reject(new Error('请填写链接编号'));
         if (!/^https?:\/\/\S+$/i.test(link)) return Promise.reject(new Error('请填写以 http:// 或 https:// 开头的链接'));
-        if (!f) return Promise.reject(new Error('请选择要上传的图片'));
-        if (!/^image\/(png|jpe?g|webp|gif)$/i.test(f.type)) return Promise.reject(new Error('仅支持 PNG / JPG / WebP / GIF 图片'));
-        if (f.size > 8 * 1024 * 1024) return Promise.reject(new Error('图片不能超过 8MB'));
-        return new Promise(function(resolve, reject){
-          var reader = new FileReader();
-          reader.onload = function(){
-            api('/qq-groups', { method: 'POST', body: { code: code, link: link, filename: f.name, dataUrl: reader.result } })
-              .then(function(){ closeModal(); toast('QQ群已上传', 'ok'); loadQqGroups(); resolve(); })
-              .catch(reject);
-          };
-          reader.onerror = function(){ reject(new Error('读取图片失败')); };
-          reader.readAsDataURL(f);
-        });
+        return api('/qq-groups', { method: 'POST', body: { code: code, link: link } })
+          .then(function(){ closeModal(); toast('QQ群已添加', 'ok'); loadQqGroups(); });
       }
     });
   }
@@ -2136,8 +2296,8 @@
       }
       grid.innerHTML = list.map(function(g){
         return '<div style="border:1.5px solid #e6ebf5;border-radius:14px;overflow:hidden;background:#fff">'
-          + '<div style="height:200px;background:#f7f9fc;display:flex;align-items:center;justify-content:center;overflow:hidden">'
-          + '<img src="' + esc(g.url) + '" alt="QQ群" style="max-width:100%;max-height:100%;object-fit:contain"/></div>'
+          + (g.has_image ? '<div style="height:200px;background:#f7f9fc;display:flex;align-items:center;justify-content:center;overflow:hidden">'
+          + '<img src="' + esc(g.url) + '" alt="QQ群" style="max-width:100%;max-height:100%;object-fit:contain"/></div>' : '')
           + '<div style="padding:10px 12px 12px">'
           + '<div style="font-size:13px;font-weight:700;color:#172033">链接编号：' + esc(g.code) + '</div>'
           + '<a href="' + esc(g.link) + '" target="_blank" rel="noopener" style="display:block;margin-top:4px;font-size:12px;color:#2f7df6;word-break:break-all">' + esc(g.link) + '</a>'
@@ -2172,6 +2332,8 @@
     if (reload && reload.dataset.bound !== '1') { reload.dataset.bound = '1'; reload.addEventListener('click', loadQqGroups); }
     var up = $('uploadQqGroupBtn');
     if (up && up.dataset.bound !== '1') { up.dataset.bound = '1'; up.addEventListener('click', qqGroupUploadModal); }
+    var batch = $('batchQqGroupBtn');
+    if (batch && batch.dataset.bound !== '1') { batch.dataset.bound = '1'; batch.addEventListener('click', qqGroupBatchModal); }
   }
 
   /* ---------- 头像库 ---------- */
@@ -2384,8 +2546,18 @@
   function trySiteLogin(){
     var siteToken = readSiteToken();
     if (!siteToken) { showLogin(); return; }
-    token = siteToken;
-    api('/me').then(function(){ showApp(); }).catch(function(){ token = ''; showLogin(); });
+    fetch('/admin-api/sso', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: siteToken })
+    }).then(function(r){ return r.json(); }).then(function(j){
+      if (j && j.code === 0 && j.data && j.data.token) {
+        token = j.data.token;
+        try { localStorage.setItem(TOKEN_KEY, token); } catch(e) {}
+        showApp();
+      } else {
+        showLogin();
+      }
+    }).catch(function(){ showLogin(); });
   }
   if (token) {
     api('/me').then(function(){ showApp(); }).catch(function(){

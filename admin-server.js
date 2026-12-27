@@ -5,8 +5,9 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ADMIN_TOKEN = 'mddj-offline-admin-panel-2026';
-const ADMIN_USERNAME = 'admin';
-const ADMIN_PASSWORD = 'admin123456';
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123456';
+const ADMIN_MOBILE = process.env.ADMIN_MOBILE || '13800000000';
 
 function nowStr(d) {
   const t = d || new Date();
@@ -478,6 +479,16 @@ function createAdminServer(rootDir, store, imHub) {
       if (!r.ok) fail(res, r.msg); else ok(res, { message: r.message || null });
       return true;
     }
+    if (p === '/accounts/export' && method === 'GET') {
+      const text = store.exportProductsText({ q: qp.get('q'), status: qp.get('status') });
+      ok(res, { text, count: text ? text.split('\n').filter(Boolean).length : 0 });
+      return true;
+    }
+    const expM = p.match(/^\/accounts\/(\d+)\/export$/);
+    if (expM && method === 'GET') {
+      ok(res, { text: store.exportProductById(Number(expM[1])) });
+      return true;
+    }
     if (p === '/orders/export' && method === 'GET') {
       const text = store.exportOrdersText({ q: qp.get('q'), status: qp.get('status') });
       ok(res, { text, count: text ? text.split('\n').filter(Boolean).length : 0 });
@@ -643,13 +654,29 @@ function createAdminServer(rootDir, store, imHub) {
       const b = await readBody(req);
       const username = String(b.username || '').trim();
       const password = String(b.password || '').trim();
-      if ((username === ADMIN_USERNAME || username === '13800000000') && password === ADMIN_PASSWORD) {
+      if ((username === ADMIN_USERNAME || username === ADMIN_MOBILE) && password === ADMIN_PASSWORD) {
         return ok(res, {
           token: ADMIN_TOKEN,
-          admin: { id: 1, nickname: '超级管理员', username: 'admin', role: '超级管理员', mobile: '13800000000' },
+          admin: { id: 1, nickname: '超级管理员', username: ADMIN_USERNAME, role: '超级管理员', mobile: ADMIN_MOBILE },
         });
       }
-      return fail(res, '账号或密码错误，请使用 admin / admin123456 登录');
+      return fail(res, '账号或密码错误');
+    }
+
+    /* 超级管理员免登录：用前台登录态换取后台令牌 */
+    if (p === '/sso' && method === 'POST') {
+      const b = await readBody(req);
+      const ft = String(b.token || req.headers['token'] || '').trim();
+      if (!ft) return fail(res, '未检测到前台登录状态', 401, 401);
+      let u = null;
+      try { u = store.userByToken(ft); } catch (e) { u = null; }
+      if (!u) return fail(res, '登录状态已失效，请重新登录', 401, 401);
+      if (String(u.status || '正常') === '禁用') return fail(res, '账号已被禁用', 403, 403);
+      if (Number(u.is_admin) !== 1) return fail(res, '仅超级管理员可免登录进入后台', 403, 403);
+      return ok(res, {
+        token: ADMIN_TOKEN,
+        admin: { id: u.id, nickname: u.nickname, username: u.mobile, role: '超级管理员', mobile: u.mobile },
+      });
     }
 
     if (!authed(req)) return fail(res, '未登录或登录已过期，请重新登录', 401, 401);
@@ -659,7 +686,7 @@ function createAdminServer(rootDir, store, imHub) {
     const data = load();
 
     if (p === '/me' && method === 'GET') {
-      return ok(res, { id: 1, nickname: '超级管理员', username: 'admin', role: '超级管理员', mobile: '13800000000' });
+      return ok(res, { id: 1, nickname: '超级管理员', username: ADMIN_USERNAME, role: '超级管理员', mobile: ADMIN_MOBILE });
     }
 
     if (p === '/overview' && method === 'GET') {
@@ -1104,8 +1131,27 @@ function createAdminServer(rootDir, store, imHub) {
 
     /* QQ群管理：图片 + 对应链接 + 链接编号 */
     if (p === '/qq-groups' && method === 'GET') {
-      const list = store.listQqGroups().map((x) => Object.assign({}, x, { url: '/qq-group-images/' + x.id }));
+      const list = store.listQqGroups().map((x) => Object.assign({}, x, { url: '/qq-group-images/' + x.id, has_image: Number(x.size) > 0 }));
       ok(res, { list });
+      return true;
+    }
+    if (p === '/qq-groups/batch' && method === 'POST') {
+      const b = await readBody(req);
+      const items = Array.isArray(b.items) ? b.items.slice(0, 500) : [];
+      if (!items.length) { fail(res, '请填写要批量添加的内容'); return true; }
+      const added = [];
+      const failed = [];
+      for (const it of items) {
+        const code = String((it && it.code) || '').trim().slice(0, 40);
+        const link = String((it && it.link) || '').trim().slice(0, 500);
+        if (!code) { failed.push({ code: '(空)', msg: '链接编号为空' }); continue; }
+        if (!/^https?:\/\/\S+$/i.test(link)) { failed.push({ code: code, msg: '链接格式不正确' }); continue; }
+        const r = store.addQqGroup({ code: code, link: link, filename: '', mime: '', data: '' });
+        if (!r.ok) failed.push({ code: code, msg: r.msg });
+        else added.push({ id: r.id, code: code, link: link });
+      }
+      store.audit('批量添加QQ群', '成功 ' + added.length + ' 条', '失败 ' + failed.length + ' 条');
+      ok(res, { added: added, failed: failed });
       return true;
     }
     if (p === '/qq-groups' && method === 'POST') {
@@ -1114,16 +1160,21 @@ function createAdminServer(rootDir, store, imHub) {
       const link = String(b.link || '').trim().slice(0, 500);
       if (!code) { fail(res, '请填写链接编号'); return true; }
       if (!/^https?:\/\/\S+$/i.test(link)) { fail(res, '请填写以 http:// 或 https:// 开头的链接'); return true; }
-      const dataUrl = String(b.dataUrl || '');
-      const mm = dataUrl.match(/^data:image\/(png|jpe?g|webp|gif);base64,([\s\S]+)$/i);
-      if (!mm) { fail(res, '仅支持 PNG / JPG / WebP / GIF 图片'); return true; }
-      const ext = mm[1].toLowerCase() === 'jpeg' ? 'jpg' : mm[1].toLowerCase();
-      const mime = 'image/' + (mm[1].toLowerCase() === 'jpeg' ? 'jpeg' : mm[1].toLowerCase());
-      const b64 = mm[2].replace(/\s+/g, '');
-      const buf = Buffer.from(b64, 'base64');
-      if (!buf.length) { fail(res, '图片内容为空'); return true; }
-      if (buf.length > 8 * 1024 * 1024) { fail(res, '图片不能超过 8MB'); return true; }
-      const filename = String(b.filename || ('qq-group.' + ext)).trim().slice(0, 120) || ('qq-group.' + ext);
+      const dataUrl = String(b.dataUrl || '').trim();
+      let filename = '';
+      let mime = '';
+      let b64 = '';
+      if (dataUrl) {
+        const mm = dataUrl.match(/^data:image\/(png|jpe?g|webp|gif);base64,([\s\S]+)$/i);
+        if (!mm) { fail(res, '仅支持 PNG / JPG / WebP / GIF 图片'); return true; }
+        const ext = mm[1].toLowerCase() === 'jpeg' ? 'jpg' : mm[1].toLowerCase();
+        mime = 'image/' + (mm[1].toLowerCase() === 'jpeg' ? 'jpeg' : mm[1].toLowerCase());
+        b64 = mm[2].replace(/\s+/g, '');
+        const buf = Buffer.from(b64, 'base64');
+        if (!buf.length) { fail(res, '图片内容为空'); return true; }
+        if (buf.length > 8 * 1024 * 1024) { fail(res, '图片不能超过 8MB'); return true; }
+        filename = String(b.filename || ('qq-group.' + ext)).trim().slice(0, 120) || ('qq-group.' + ext);
+      }
       const r = store.addQqGroup({ code, link, filename, mime, data: b64 });
       if (!r.ok) { fail(res, r.msg); return true; }
       store.audit('上传QQ群', '编号 ' + code + '（ID ' + r.id + '）', '图片 + 链接 ' + link);

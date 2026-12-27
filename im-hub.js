@@ -1,6 +1,6 @@
 /* 东来网络 · 站内实时聊天（IM）：会话/消息存储 + WebSocket 协议 + 客服工作台接口 */
 const crypto = require('node:crypto');
-const { nowStr } = require('./shop-store.js');
+const { nowStr, fmtTs, yuan, STATE_TEXT } = require('./shop-store.js');
 
 const LOGO = '/webStatic/donglai-day.png';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -295,6 +295,162 @@ function createImHub(store) {
     return { publish_no: publishNo, no, amount, completed, title: no + '  ' + amount + '（' + (completed ? '已完结' : '未完结') + '）' };
   }
 
+  /* ---------- 群聊订单兜底匹配：群名编号 -> 订单 ---------- */
+  /* 从群名里提取编号，如 “订单群 · E122301” / “DL122602” */
+  function extractGroupCodes(text) {
+    const t = String(text || '');
+    const out = [];
+    const re = /[A-Za-z]{1,4}\d{4,}/g;
+    let m;
+    while ((m = re.exec(t))) {
+      const code = String(m[0]).toUpperCase();
+      if (out.indexOf(code) < 0) out.push(code);
+    }
+    return out;
+  }
+  /* 编号既可能是 orders.order_no，也可能是 products.publish_no */
+  function findOrderByCode(code) {
+    const c = String(code || '').toUpperCase();
+    if (!c) return null;
+    const byNo = raw.get('SELECT * FROM orders WHERE UPPER(order_no)=? ORDER BY id DESC LIMIT 1', c);
+    if (byNo) return byNo;
+    const p = raw.get('SELECT * FROM products WHERE UPPER(publish_no)=? ORDER BY id DESC LIMIT 1', c);
+    if (!p) return null;
+    return raw.get("SELECT * FROM orders WHERE product_id=? ORDER BY (CASE WHEN state IN (1,2,20,26,50,52) THEN 0 ELSE 1 END) ASC, id DESC LIMIT 1", Number(p.id)) || null;
+  }
+  function codesOfSession(session) {
+    const codes = [];
+    if (session && Number(session.product_id) > 0) {
+      const p = raw.get('SELECT publish_no FROM products WHERE id=?', Number(session.product_id));
+      if (p && p.publish_no) codes.push(String(p.publish_no).toUpperCase());
+    }
+    for (const c of extractGroupCodes(session && session.title)) if (codes.indexOf(c) < 0) codes.push(c);
+    return codes;
+  }
+  /* 对没有 order_id 的群，用群名/发布编号兜底匹配订单并写回 im_sessions（持久化） */
+  const autoLinkCheckedAt = new Map();
+  function autoLinkOrder(session, force) {
+    if (!session || session.type !== 'group' || Number(session.order_id) > 0) return session;
+    const sid = Number(session.id) || 0;
+    const last = Number(autoLinkCheckedAt.get(sid)) || 0;
+    if (!force && last && (nowSec() - last) < 60) return session;
+    autoLinkCheckedAt.set(sid, nowSec());
+    for (const c of codesOfSession(session)) {
+      const order = findOrderByCode(c);
+      if (!order) continue;
+      raw.run('UPDATE im_sessions SET order_id=?, order_no=?, updated_at=? WHERE id=?', Number(order.id) || 0, order.order_no || '', nowStr(), sid);
+      console.log('[im] auto-link order: session ' + sid + ' -> order ' + order.id + ' (' + (order.order_no || '') + ') code=' + c);
+      return getSession(sid) || session;
+    }
+    return session;
+  }
+  /* 历史会话一次性回填 */
+  function backfillGroupOrders() {
+    const rows = raw.all("SELECT * FROM im_sessions WHERE type='group' AND IFNULL(order_id,0)=0 ORDER BY id ASC");
+    let linked = 0;
+    for (const s of rows) {
+      const before = Number(s.order_id) || 0;
+      const after = autoLinkOrder(s, true);
+      if (after && Number(after.order_id) > before) linked += 1;
+    }
+    return { scanned: rows.length, linked };
+  }
+  function orderFlowOf(order) {
+    const st = Number(order.state);
+    const paid = Number(order.pay_status) > 0;
+    if (st === -1 || st === 6) {
+      return [
+        { label: '下单', time: order.created_at || '', done: 1 },
+        { label: st === 6 ? '已退款' : '已取消', time: order.updated_at || '', done: 1 }
+      ];
+    }
+    const reached = (list) => (list.indexOf(st) >= 0 ? 1 : 0);
+    return [
+      { label: '下单', time: order.created_at || '', done: 1 },
+      { label: '支付', time: order.paytime || '', done: paid ? 1 : 0 },
+      { label: '上号交付', time: order.start_ts ? fmtTs(order.start_ts) : '', done: reached([2, 20, 26, 50, 52, 3, 4, 30]) },
+      { label: '租赁中', time: order.start_ts ? fmtTs(order.start_ts) : '', done: reached([20, 26, 50, 52, 3, 4, 30]) },
+      { label: '待确认结算', time: '', done: reached([26, 50, 52, 3, 4, 30]) },
+      { label: '已完成', time: order.finish_ts ? fmtTs(order.finish_ts) : '', done: reached([3, 4, 30]) }
+    ];
+  }
+  /* 群聊订单脱敏信息：不含登录凭证、手机号等敏感字段 */
+  function publicGroupOrder(order, viewer) {
+    const myId = Number(viewer && viewer.id) || 0;
+    let role = '成员';
+    if (viewer && Number(viewer.is_admin) === 1) role = '客服';
+    else if (myId && myId === Number(order.user_id)) role = '买家';
+    else if (myId && myId === Number(order.seller_user_id)) role = '卖家';
+    return {
+      id: Number(order.id) || 0,
+      order_no: order.order_no || '',
+      product_name: order.product_name || '账号租赁',
+      game: order.game || '',
+      state: Number(order.state),
+      state_text: STATE_TEXT[String(order.state)] || '订单',
+      rental_period_text: (Number(order.hours) || 24) + '小时',
+      rent_price: yuan(order.rent_cents),
+      deposit_price: yuan(order.deposit_cents),
+      pay_price: yuan(order.pay_cents),
+      pay_status: Number(order.pay_status) || 0,
+      created_at: order.created_at || '',
+      paytime: order.paytime || '',
+      finish_at: order.finish_ts ? fmtTs(order.finish_ts) : '',
+      role_text: role,
+      flow: orderFlowOf(order)
+    };
+  }
+  function canSeeSession(session, viewer) {
+    if (!session || !viewer) return false;
+    if (Number(viewer.is_admin) === 1) return true;
+    return !!memberOf(session.id, viewer.id);
+  }
+  /* 供 HTTP 接口使用：按 session_id 或群名定位群聊，并返回关联订单（无则 order=null） */
+  function resolveGroupOrder(opts) {
+    const o = opts || {};
+    const viewer = o.user || null;
+    if (!viewer) return { ok: false, msg: '请先登录', is_group: 0, session: null, order: null };
+    let session = null;
+    const sid = Number(o.sessionId) || 0;
+    if (sid > 0) {
+      const s = getSession(sid);
+      if (s && s.type === 'group' && canSeeSession(s, viewer)) session = s;
+    }
+    const name = String(o.name || '').trim();
+    if (!session && name) {
+      const exact = raw.get("SELECT * FROM im_sessions WHERE type='group' AND title=? ORDER BY id DESC LIMIT 1", name);
+      if (exact && canSeeSession(exact, viewer)) session = exact;
+      if (!session) {
+        for (const c of extractGroupCodes(name)) {
+          const list = raw.all("SELECT * FROM im_sessions WHERE type='group' AND (UPPER(title) LIKE ? OR UPPER(order_no)=?) ORDER BY id DESC LIMIT 20", '%' + c + '%', c);
+          const hit = list.filter((s) => canSeeSession(s, viewer))[0];
+          if (hit) { session = hit; break; }
+          const p = raw.get('SELECT id FROM products WHERE UPPER(publish_no)=? ORDER BY id DESC LIMIT 1', c);
+          if (p) {
+            const g = raw.get("SELECT * FROM im_sessions WHERE type='group' AND product_id=? ORDER BY id DESC LIMIT 1", Number(p.id));
+            if (g && canSeeSession(g, viewer)) { session = g; break; }
+          }
+        }
+      }
+    }
+    if (!session) return { ok: true, is_group: 0, session: null, order: null };
+    const linked = autoLinkOrder(session, false) || session;
+    let order = null;
+    if (Number(linked.order_id) > 0) order = raw.get('SELECT * FROM orders WHERE id=?', Number(linked.order_id));
+    if (!order) {
+      for (const c of codesOfSession(linked)) {
+        const found = findOrderByCode(c);
+        if (found) { order = found; break; }
+      }
+    }
+    return {
+      ok: true,
+      is_group: 1,
+      session: { id: linked.id, title: groupDisplayName(linked), order_id: Number(linked.order_id) || 0 },
+      order: order ? publicGroupOrder(order, viewer) : null
+    };
+  }
+
   function adminRowsAll() {
     return raw.all("SELECT * FROM users WHERE is_admin=1 AND role='超级管理员' AND status='正常' ORDER BY id");
   }
@@ -399,6 +555,8 @@ function createImHub(store) {
     return session.title || '订单群';
   }
   function sessionInfo(session, viewerId) {
+    /* 兜底：没有关联订单的群，用群名编号匹配订单后自然出现原生「订单状态」面板 */
+    if (session && session.type === 'group' && !Number(session.order_id)) session = autoLinkOrder(session, false) || session;
     const members = membersOf(session.id);
     const base = { id: session.id, type: session.type || 'single', chat_id: 0, top: 0, chat_closed: 0, block_messages: 0, shield: 0, bio: '' };
     if (session.type === 'group') {
@@ -1037,6 +1195,9 @@ function createImHub(store) {
     notifySessionList: function (uid) { sendToUser(Number(uid) || 0, { a: 'reload_session_list', data: {} }); },
     syncHandoverTitleByOrder,
     handoverOrderInfo,
+    resolveGroupOrder,
+    backfillGroupOrders,
+    autoLinkOrder,
     dissolveSession: function (sessionId) {
       const sid = Number(sessionId) || 0;
       const ss = getSession(sid);

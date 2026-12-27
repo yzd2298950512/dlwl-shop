@@ -118,6 +118,20 @@ function calcAutoPrice(b) {
 }
 
 function createShopApi(store, rootDir, imHub) {
+  /* 读取后台站点设置里的客服配置，用于「上号对接」缺少专属群时的兜底 */
+  function customerServiceFallback() {
+    try {
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const data = JSON.parse(fs.readFileSync(path.join(rootDir, 'admin_data.json'), 'utf8'));
+      const s = data.settings || {};
+      const qq = String(s.customer_service || '').replace(/[^\d]/g, '');
+      if (qq) return { link: 'https://wpa.qq.com/msgrd?v=3&uin=' + qq + '&site=qq&menu=yes', label: '客服QQ ' + qq };
+      const wx = String(s.customer_service_wechat || '').trim();
+      if (wx) return { link: '', label: '客服微信 ' + wx };
+    } catch (e) {}
+    return null;
+  }
   function clientIp(req) {
     let ip = String((req.headers && req.headers['x-real-ip']) || '').trim();
     if (!ip) ip = String((req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
@@ -1409,12 +1423,25 @@ function createShopApi(store, rootDir, imHub) {
       else if (ono) o = store.raw.get('SELECT * FROM orders WHERE order_no=?', ono);
       if (!o) return fail('订单不存在');
       if (Number(o.user_id) !== Number(user.id) && Number(o.seller_user_id) !== Number(user.id)) return fail('无权操作该订单');
+      /* 未支付 / 已关闭的订单还没有账号可对接，给明确提示，避免误报「未配置链接」 */
+      const handoverState = Number(o.state);
+      if (Number(o.pay_status) !== 1 || handoverState === -1 || handoverState === 0 || handoverState === 6) {
+        return fail('订单还未支付，支付成功后才能进行上号对接');
+      }
       /* 上号对接改为跳转后台「QQ群管理」里同编号记录的链接，不再创建/跳转聊天群 */
       const info = imHub && imHub.handoverOrderInfo ? imHub.handoverOrderInfo(o) : {};
       const pubNo = String(info.publish_no || info.no || o.order_no || '').trim();
       let qg = null;
       try { qg = store.raw.get('SELECT id,code,link FROM qq_groups WHERE code=? COLLATE NOCASE', pubNo); } catch (e) { qg = null; }
-      if (!qg || !qg.link) return fail('该订单暂未配置上号对接链接（编号 ' + pubNo + '），请联系平台客服');
+      if (!qg || !qg.link) {
+        /* 该编号还没配置专属对接群：兜底转平台客服，不再让买家卡在报错上 */
+        const fb = customerServiceFallback();
+        if (fb && fb.link) {
+          try { store.audit('上号对接转客服', o.order_no + ' · ' + pubNo, String(fb.link)); } catch (e) {}
+          return ok({ link: fb.link, code: pubNo, order_id: o.id, order_no: o.order_no, publish_no: pubNo }, '该编号暂无专属对接群，正在打开' + fb.label);
+        }
+        return fail('该编号（' + pubNo + '）还没有配置上号对接群，请' + (fb ? '添加' + fb.label : '联系平台客服'));
+      }
       try { store.audit('上号对接跳转', o.order_no + ' · ' + qg.code, String(qg.link)); } catch (e) {}
       return ok({ link: qg.link, code: qg.code, order_id: o.id, order_no: o.order_no, publish_no: pubNo }, '正在打开上号对接链接');
     }
@@ -1461,6 +1488,30 @@ function createShopApi(store, rootDir, imHub) {
     }
     if (p === '/xilumarket.pay/PayExtraOrder' && method === 'POST') {
       return fail('订单已完成，无额外费用需要支付');
+    }
+
+    /* ----- 站内聊天：群聊「订单状态」（无关联订单时 order=null） ----- */
+    if (p === '/im/group-order' && method === 'GET') {
+      let viewer = user;
+      if (!viewer) {
+        let tk = '';
+        try {
+          const ck = String((req.headers && req.headers.cookie) || '');
+          const mm = ck.match(/(?:^|;\s*)siteAuthToken=([^;]+)/);
+          if (mm) tk = decodeURIComponent(mm[1]);
+        } catch (e) {}
+        if (!tk) tk = String(q.get('token') || '').trim();
+        if (tk) viewer = store.userByToken(tk);
+      }
+      if (!viewer) return fail('请先登录后再查看订单状态', 401);
+      if (!imHub || typeof imHub.resolveGroupOrder !== 'function') return fail('聊天服务暂不可用');
+      const res = imHub.resolveGroupOrder({
+        sessionId: Number(q.get('session_id') || b.session_id) || 0,
+        name: String(q.get('name') || b.name || ''),
+        user: viewer
+      });
+      if (!res || res.ok === false) return fail((res && res.msg) || '查询失败', 401);
+      return ok({ is_group: Number(res.is_group) || 0, session: res.session || null, order: res.order || null });
     }
 
     /* ----- 聊天窗口「用户订单」侧栏 / 客服选择订单 ----- */

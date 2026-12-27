@@ -485,8 +485,8 @@ function offlineAdminApi(req, method, apiPath, body) {
   return null;
 }
 
-/* 按访问域名替换品牌名：tk.zlczg.com → 天空，jk.zlczg.com → 极客；其余域名保持原样 */
-const SITE_BRANDS = { 'tk.zlczg.com': '天空', 'jk.zlczg.com': '极客' };
+/* 按访问域名替换品牌名：tk.zlczg.com → 天空，jk.zlczg.com → 极氪；其余域名保持原样 */
+const SITE_BRANDS = { 'tk.zlczg.com': '天空', 'jk.zlczg.com': '极氪' };
 function brandNameOf(req) {
   const raw = String((req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || '');
   const host = raw.split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
@@ -495,7 +495,7 @@ function brandNameOf(req) {
 /* 镜像域名专属 Logo 素材 */
 const BRAND_LOGOS = {
   '天空': { logo: '/webStatic/brand-sky-logo.png', night: '/webStatic/brand-sky-logo-night.png' },
-  '极客': { logo: '/webStatic/brand-jk-logo.png', night: '/webStatic/brand-jk-logo-night.png' },
+  '极氪': { logo: '/webStatic/brand-jk-logo-v2.png', night: '/webStatic/brand-jk-logo-night-v2.png' },
 };
 function rebrandValue(value, brand) {
   if (!brand) return value;
@@ -897,7 +897,15 @@ const server = http.createServer((req, res) => {
   if (pathname.startsWith('/default-images/') && req.method === 'GET') {
     const id = Number((pathname.split('/')[2] || '').replace(/[^\d]/g, '')) || 0;
     const img = id ? store.getMediaImage(id, true) : null;
-    if (!img || !img.data) { res.writeHead(404); return res.end('Not Found'); }
+    if (!img || !img.data) {
+      /* 图片已被删除但页面仍引用旧 id：回落到当前默认头像/占位图，避免出现裂图 */
+      const fallback = store.getDefaultMediaImage('avatar') || store.getDefaultMediaImage('account');
+      if (fallback) {
+        res.writeHead(302, { Location: '/default-images/' + fallback.id, 'Cache-Control': 'public, max-age=600' });
+        return res.end();
+      }
+      res.writeHead(404); return res.end('Not Found');
+    }
     const buf = Buffer.from(img.data, 'base64');
     res.writeHead(200, {
       'Content-Type': img.mime || 'image/png',
