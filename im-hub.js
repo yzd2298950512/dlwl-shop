@@ -572,9 +572,13 @@ function createImHub(store) {
       if (me) base.orderGroupRole = me.role === 'csr' ? 'csr' : 'member';
       return base;
     }
-    let other = members.find((m) => Number(m.user_id) !== Number(viewerId));
-    if (!other) other = members[0] || {};
-    const isCsr = session.kind === 'service' || Number(other.is_admin) === 1 || other.role === 'csr';
+    const viewerRow = getUser(viewerId) || {};
+    const viewerIsAdmin = Number(viewerRow.is_admin) === 1;
+    const _others = members.filter((m) => Number(m.user_id) !== Number(viewerId));
+    let other;
+    if (viewerIsAdmin) other = _others.find((m) => Number(m.is_admin) !== 1) || _others[0] || members[0] || {};
+    else other = _others[0] || members[0] || {};
+    const isCsr = !viewerIsAdmin && (session.kind === 'service' || Number(other.is_admin) === 1 || other.role === 'csr');
     const admin = isCsr ? (adminRow() || {}) : null;
     const push = {
       id: other.user_id || (admin && admin.id) || 1,
@@ -976,7 +980,7 @@ function createImHub(store) {
   function sessionTitleOf(session, members) {
     if (session.type === 'group') return groupDisplayName(session);
     const admin = adminRow() || {};
-    const other = members.find((m) => Number(m.user_id) !== Number(admin.id)) || members[0] || {};
+    const other = members.find((m) => Number(m.is_admin) !== 1 && Number(m.user_id) !== Number(admin.id)) || members.find((m) => Number(m.is_admin) !== 1) || members.find((m) => Number(m.user_id) !== Number(admin.id)) || members[0] || {};
     const label = session.kind === 'service' ? CSR_NAME + ' 会话' : '私聊';
     return label + ' · ' + (other.nickname || ('用户 ' + (other.user_id || '')));
   }
