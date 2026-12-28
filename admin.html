@@ -247,6 +247,13 @@
 .img-preview:is([data-preview-for="fighter_group_qrcode"],[data-preview-for="collision_trade_qrcode_day"],[data-preview-for="collision_trade_qrcode_night"],[data-preview-for="store_player_deposit_qrcode_day"],[data-preview-for="store_player_deposit_qrcode_night"]):not(.empty){width:min(190px,100%);aspect-ratio:1;margin:12px auto 0;padding:0;border:0;min-height:0;overflow:hidden}
 .img-preview:is([data-preview-for="fighter_group_qrcode"],[data-preview-for="collision_trade_qrcode_day"],[data-preview-for="collision_trade_qrcode_night"],[data-preview-for="store_player_deposit_qrcode_day"],[data-preview-for="store_player_deposit_qrcode_night"]) img{width:100%;height:100%;max-height:none;object-fit:contain}
 .img-preview:is([data-preview-for="fighter_group_qrcode"],[data-preview-for="collision_trade_qrcode_day"],[data-preview-for="collision_trade_qrcode_night"],[data-preview-for="store_player_deposit_qrcode_day"],[data-preview-for="store_player_deposit_qrcode_night"]) img:is([src="/admin-uploads/img_1797830570321_1191.jpg"],[src="/admin-uploads/img_1797830577412_2737.jpg"],[src="/admin-uploads/img_1797830579869_6045.jpg"],[src="/admin-uploads/img_1797830582485_5609.jpg"],[src="/admin-uploads/img_1797830585073_5049.jpg"]){transform:scale(2.34) translateY(-1.9%);transform-origin:center}
+.switch{position:relative;display:inline-flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.switch .switch-slider{width:46px;height:26px;border-radius:999px;background:#c8d2e0;transition:background .18s ease;position:relative;flex:0 0 auto}
+.switch .switch-slider::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,25,40,.25);transition:transform .18s ease}
+.switch input:checked + .switch-slider{background:#3f7cf7}
+.switch input:checked + .switch-slider::after{transform:translateX(20px)}
+.switch .switch-text{font-size:13px;color:#56657a}
 </style>
 </head>
 <body>
@@ -1920,9 +1927,9 @@
       { k:'store_player_deposit_qrcode_day', label:'押金二维码（日间）', type:'image' },
       { k:'store_player_deposit_qrcode_night', label:'押金二维码（夜间）', type:'image' }
     ]},
-    { title:'上架费', sub:'关闭后前台不再显示上架费，待审核账号也免费直接上架；金额单位为元', fields:[
-      { k:'listing_fee_enabled', label:'上架费开关（1=开启，0=关闭）', placeholder:'1' },
-      { k:'listing_fee_amount', label:'上架费金额（元）', placeholder:'3' }
+    { title:'上架费', sub:'关闭后前台不再显示上架费，发布账号免费上架；金额单位为元', fields:[
+      { k:'listing_fee_enabled', label:'是否收取上架费', type:'switch', hint:'关闭后全场不显示上架费' },
+      { k:'listing_fee_amount', label:'上架费金额（元）', type:'number', placeholder:'3' }
     ]},
     { title:'其他设置', sub:'购买账号手续费等补充说明', full:true, fields:[
       { k:'purchase_account_fee', label:'购买账号手续费说明', type:'textarea', full:true, placeholder:'例如：购买账号收取 5% 手续费' }
@@ -1949,6 +1956,11 @@
           var input;
           if (f.type === 'textarea') {
             input = '<textarea class="textarea" name="' + f.k + '" placeholder="' + esc(f.placeholder || '') + '" style="min-height:' + (f.k === 'top_scroll_notices' ? 86 : 72) + 'px">' + esc(val) + '</textarea>';
+          } else if (f.type === 'switch') {
+            var on = val !== '0' && val !== 'false';
+            input = '<label class="switch"><input type="checkbox" name="' + f.k + '" value="1"' + (on ? ' checked' : '') + '/><span class="switch-slider"></span><span class="switch-text" data-switch-text="' + f.k + '">' + (on ? '已开启' : '已关闭') + '</span></label>';
+          } else if (f.type === 'number') {
+            input = '<input class="input" type="number" min="0" step="0.01" name="' + f.k + '" value="' + esc(val) + '" placeholder="' + esc(f.placeholder || '') + '"/>';
           } else if (f.type === 'image') {
             input = '<div class="img-field-row"><input class="input" name="' + f.k + '" value="' + esc(val) + '" placeholder="图片地址，如 /oss/uploads/..."/><button type="button" class="btn btn-ghost btn-sm" data-upload-for="' + f.k + '">上传图片</button><input type="file" accept="image/*" class="hidden" data-file-for="' + f.k + '"/></div>' +
               '<div class="img-preview' + (val ? '' : ' empty') + '" data-preview-for="' + f.k + '">' + (val ? '<img src="' + esc(val) + '" alt="预览"/>' : '暂无图片') + '</div>';
@@ -1967,6 +1979,12 @@
     clear.onclick=()=>{imageField.value='';updatePreview($('settingsForm'),'footer_companyImage','')};
     imageField.parentElement.appendChild(clear);
     bindLogoBatch();
+    $('settingsForm').querySelectorAll('.switch input[type="checkbox"]').forEach(function(cb){
+      cb.addEventListener('change', function(){
+        var t = $('settingsForm').querySelector('[data-switch-text="' + cb.name + '"]');
+        if (t) t.textContent = cb.checked ? '已开启' : '已关闭';
+      });
+    });
   }
   function applyLogoToAll(url, saveNow){
     var form = $('settingsForm');
@@ -2032,6 +2050,7 @@
         var el = form.querySelector('[name="' + f.k + '"]');
         if (!el) return;
         if (f.k === 'top_scroll_notices') payload[f.k] = el.value.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+        else if (f.type === 'switch') payload[f.k] = el.checked ? '1' : '0';
         else payload[f.k] = el.value.trim();
       });
     });
