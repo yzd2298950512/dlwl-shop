@@ -902,7 +902,7 @@ function createAdminServer(rootDir, store, imHub) {
     if (p === '/settings' && (method === 'PUT' || method === 'PATCH' || method === 'POST')) {
       const b = await readBody(req);
       const issue=footer.check(b);if(issue)return fail(res,issue);
-      const allowed = [...footer.keys,'service_title','brand_name', 'site_title', 'site_description', 'logo', 'night_logo', 'pc_logo', 'customer_service', 'customer_service_wechat', 'service_hours', 'service_qrcode', 'fighter_group_qrcode', 'collision_trade_qrcode_day', 'collision_trade_qrcode_night', 'store_player_deposit_qrcode_day', 'store_player_deposit_qrcode_night', 'purchase_account_fee'];
+      const allowed = [...footer.keys,'service_title','brand_name', 'site_title', 'site_description', 'logo', 'night_logo', 'pc_logo', 'customer_service', 'customer_service_wechat', 'service_hours', 'service_qrcode', 'fighter_group_qrcode', 'collision_trade_qrcode_day', 'collision_trade_qrcode_night', 'store_player_deposit_qrcode_day', 'store_player_deposit_qrcode_night', 'purchase_account_fee', 'listing_fee_enabled', 'listing_fee_amount'];
       for (const k of allowed) {
         if (b[k] !== undefined) data.settings[k] = String(b[k] == null ? '' : b[k]).trim();
       }

@@ -1920,6 +1920,10 @@
       { k:'store_player_deposit_qrcode_day', label:'押金二维码（日间）', type:'image' },
       { k:'store_player_deposit_qrcode_night', label:'押金二维码（夜间）', type:'image' }
     ]},
+    { title:'上架费', sub:'关闭后前台不再显示上架费，待审核账号也免费直接上架；金额单位为元', fields:[
+      { k:'listing_fee_enabled', label:'上架费开关（1=开启，0=关闭）', placeholder:'1' },
+      { k:'listing_fee_amount', label:'上架费金额（元）', placeholder:'3' }
+    ]},
     { title:'其他设置', sub:'购买账号手续费等补充说明', full:true, fields:[
       { k:'purchase_account_fee', label:'购买账号手续费说明', type:'textarea', full:true, placeholder:'例如：购买账号收取 5% 手续费' }
     ]}

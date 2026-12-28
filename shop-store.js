@@ -1361,15 +1361,16 @@ function createStore(rootDir) {
       const st = row.status;
       const onSale = st === 'active' || st === 'renting';
       const fee = ensureListingFeeRow(row);
-      const feePaid = Number(fee.pay_status) === 1 || st === 'active';
+      const feeCents = listingFeeCents();
+      const feePaid = Number(fee.pay_status) === 1 || st === 'active' || feeCents === 0;
       return {
         ...prod,
         status: onSale ? 2 : 0,
         check_status: onSale ? 2 : st === 'pending' ? 1 : 3,
         sale_out_status: 0,
-        listing_fee_id: fee.id,
-        listing_fee: Number(yuan(fee.amount_cents)),
-        listing_fee_amount: Number(yuan(fee.amount_cents)),
+        listing_fee_id: feeCents > 0 ? fee.id : 0,
+        listing_fee: Number(yuan(feeCents)),
+        listing_fee_amount: Number(yuan(feeCents)),
         listing_fee_paid: feePaid ? 1 : 0,
         need_listing_fee_pay: st === 'pending' && !feePaid ? 1 : 0,
         audit_remark: row.admin_remark || '',
@@ -1379,25 +1380,48 @@ function createStore(rootDir) {
     return { total, per_page: ps, current_page: p, last_page: lastPage, data: list };
   }
 
-  /* ---------- 上架费（待上架账号支付上架费后自动上架） ---------- */
+  /* ---------- 上架费（后台「站点设置 → 上架费」可开关 / 改金额，默认开启 ¥3） ---------- */
   const LISTING_FEE_CENTS = 300;
+  let listingFeeCache = { at: -1, value: LISTING_FEE_CENTS };
+  function listingFeeCents() {
+    try {
+      const file = path.join(rootDir, 'admin_data.json');
+      const st = fs.statSync(file);
+      if (listingFeeCache.at === st.mtimeMs) return listingFeeCache.value;
+      const s = (JSON.parse(fs.readFileSync(file, 'utf8')) || {}).settings || {};
+      let value = LISTING_FEE_CENTS;
+      const on = String(s.listing_fee_enabled == null ? '1' : s.listing_fee_enabled).trim().toLowerCase();
+      if (on === '0' || on === 'false' || on === 'off' || on === '关闭') {
+        value = 0;
+      } else {
+        const raw = String(s.listing_fee_amount == null ? '' : s.listing_fee_amount).trim();
+        if (raw !== '') {
+          const n = Number(raw.replace(/[^\d.]/g, ''));
+          if (Number.isFinite(n)) value = Math.max(0, Math.round(n * 100));
+        }
+      }
+      listingFeeCache = { at: st.mtimeMs, value };
+      return value;
+    } catch (e) { return listingFeeCache.value; }
+  }
   function ensureListingFeeRow(product) {
     const pid = Number(product && product.id) || 0;
     let row = get('SELECT * FROM listing_fees WHERE product_id=?', pid);
     if (row) return row;
     const now = nowStr();
     run('INSERT OR IGNORE INTO listing_fees(product_id,user_id,amount_cents,pay_status,pay_type,paid_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)',
-      pid, product.user_id, LISTING_FEE_CENTS, 0, 0, '', now, now);
+      pid, product.user_id, listingFeeCents(), 0, 0, '', now, now);
     return get('SELECT * FROM listing_fees WHERE product_id=?', pid);
   }
   function listingFeeResult(prod, fee) {
-    const paid = Number(fee.pay_status) === 1 || prod.status === 'active';
-    const feeYuan = Number(yuan(fee.amount_cents));
+    const feeCents = listingFeeCents();
+    const paid = Number(fee.pay_status) === 1 || prod.status === 'active' || feeCents === 0;
+    const feeYuan = Number(yuan(feeCents));
     return {
-      product_id: prod.id, listing_fee_id: fee.id,
+      product_id: prod.id, listing_fee_id: feeCents > 0 ? fee.id : 0,
       listing_fee: feeYuan, listing_fee_amount: feeYuan,
       listing_fee_paid: paid ? 1 : 0, paid: paid, pay_status: paid ? 1 : 0,
-      amount_cents: Number(fee.amount_cents), status: prod.status === 'active' ? 2 : 0
+      amount_cents: feeCents, status: prod.status === 'active' ? 2 : 0
     };
   }
   function getProductListingFee(user, productId) {
@@ -1413,9 +1437,15 @@ function createStore(rootDir) {
     const prod = getProductById(fee.product_id);
     if (!prod) return { ok: false, msg: '商品不存在' };
     if (Number(prod.user_id) !== Number(user.id) && !user.is_admin) return { ok: false, msg: '无权操作该商品' };
-    const amount = Number(fee.amount_cents) || LISTING_FEE_CENTS;
+    const amount = listingFeeCents();
     if (Number(fee.pay_status) === 1) return { ok: true, already: true, msg: '上架费已支付', data: listingFeeResult(prod, fee) };
     if (prod.status === 'active') return { ok: true, already: true, msg: '账号已上架，无需重复支付上架费', data: listingFeeResult(prod, fee) };
+    if (amount === 0) {
+      const now = nowStr();
+      run('UPDATE listing_fees SET pay_status=1,pay_type=?,paid_at=?,updated_at=? WHERE id=?', Number(payType) || 0, now, now, fee.id);
+      if (prod.status !== 'active') run("UPDATE products SET status='active', admin_remark='', reviewed_at=?, updated_at=?, refreshtime=? WHERE id=?", now, now, now, prod.id);
+      return { ok: true, data: listingFeeResult(getProductById(prod.id), get('SELECT * FROM listing_fees WHERE id=?', fee.id)) };
+    }
     const pt = Number(payType) || 0;
     if (pt !== 3) return { ok: false, msg: '当前仅支持余额支付，请选择「余额支付」' };
     const u = userById(user.id);
