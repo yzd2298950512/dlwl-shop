@@ -2315,6 +2315,32 @@ function createStore(rootDir) {
             holdRent(fresh);
             holdShareholder(fresh);
             syncProductForOrder(fresh);
+          } else if (Number(p.user_id) > 0) {
+            /* 纯线下出租（没有任何订单）：补建一条线下订单，号主「我的出租订单」和订单群里才能看到订单状态 */
+            const nowTs = Math.floor(Date.now() / 1000);
+            const nowText = nowStr();
+            const prod = toProduct(p, { viewerId: p.user_id });
+            const info = (prod && prod.info) || {};
+            const credLines = [];
+            if (p.account) credLines.push('账号：' + p.account);
+            if (p.password) credLines.push('密码：' + p.password);
+            if (info.notes) credLines.push('号主备注：' + info.notes);
+            const credentials = credLines.length ? credLines.join('\n') : '账号信息请联系号主/客服获取';
+            const snapshot = JSON.stringify({ product: { id: p.id, product_id: p.id, publish_no: p.publish_no || '', name: p.name, image: prod.thumb_image, info, user: prod.user }, info });
+            const rent = Math.max(0, Number(p.price_cents || 0));
+            const deposit = Math.max(0, Number(p.deposit_cents || 0));
+            const hours = Math.max(1, Number(p.rental_hours || 24));
+            const ins = run(`INSERT INTO orders(order_no,user_id,seller_user_id,product_id,product_name,game,image,rent_cents,deposit_cents,pay_cents,hours,state,order_status,pay_status,pay_type,paytime,paytime_ts,expire_ts,start_ts,lease_expire_ts,snapshot,credentials,created_at,updated_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,20,20,1,5,?,?,0,?,?,?,?,?,?)`,
+              orderNoFromPublish(p), 0, Number(p.user_id), p.id, p.name, p.game || '三角洲行动', prod.thumb_image, rent, deposit, rent + deposit, hours,
+              nowText, nowTs, nowTs, nowTs + hours * 3600, snapshot, credentials, nowText, nowText);
+            const offline = get('SELECT * FROM orders WHERE id=?', Number(ins.lastInsertRowid));
+            if (offline) {
+              holdRent(offline);
+              holdShareholder(offline);
+              syncProductForOrder(offline);
+              audit('创建线下订单', offline.order_no + ' · ' + p.name, '后台标记进行中，已自动生成线下出租订单 #' + offline.id);
+            }
           }
         }
       }
