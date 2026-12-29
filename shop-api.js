@@ -786,6 +786,13 @@ function createShopApi(store, rootDir, imHub) {
         both_ready: bothReady
       });
     }
+    /* 订单流程：前端探测（定位面板失败时用于排查） */
+    if (p === '/xilumarket.order/flow_probe') {
+      try {
+        require('fs').appendFileSync(rootDir + '/data/flow_probe.log', new Date().toISOString() + ' ' + JSON.stringify(b).slice(0, 500) + '\n');
+      } catch (e) {}
+      return ok({});
+    }
     /* 订单流程：超级管理员在群聊订单面板按步骤手动确认 */
     if (p === '/xilumarket.order/admin_flow_step' && method === 'POST') {
       if (!user) return fail('请先登录', 401);
