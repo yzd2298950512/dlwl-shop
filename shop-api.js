@@ -767,18 +767,51 @@ function createShopApi(store, rootDir, imHub) {
       if (!o) return fail('订单不存在');
       const isBuyer = Number(o.user_id) === Number(user.id);
       const isSeller = Number(o.seller_user_id) === Number(user.id);
-      if (!isBuyer && !isSeller) return fail('无权查看该订单', 403);
+      const isAdmin = /超级管理员/.test(String(user.role || ''));
+      if (!isBuyer && !isSeller && !isAdmin) return fail('无权查看该订单', 403);
       const st = Number(o.state);
       const sr = Number(o.handover_seller_ready) || 0, br = Number(o.handover_buyer_ready) || 0;
       const myReady = isBuyer ? br : sr;
+      const bothReady = (sr && br) ? 1 : 0;
+      let stage = 'done';
+      if (st === 0 || st === 1 || st === 20) stage = bothReady ? 'item' : 'handover';
+      else if (st === 2) stage = 'receipt';
       return ok({
-        role: isBuyer ? 'buyer' : 'seller', state: st,
+        role: isBuyer ? 'buyer' : isSeller ? 'seller' : 'admin', state: st,
+        is_admin: isAdmin ? 1 : 0, stage: stage,
         can_item: isBuyer && (st === 1 || st === 20) && sr === 1 && br === 1,
         can_receipt: isBuyer && st === 2,
         can_handover: (isBuyer || isSeller) && (st === 1 || st === 20 || st === 0) && !myReady,
         my_ready: myReady ? 1 : 0,
-        both_ready: (sr && br) ? 1 : 0
+        both_ready: bothReady
       });
+    }
+    /* 订单流程：超级管理员在群聊订单面板手动确认下一步 */
+    if (p === '/xilumarket.order/admin_flow_next' && method === 'POST') {
+      if (!user) return fail('请先登录', 401);
+      if (!/超级管理员/.test(String(user.role || ''))) return fail('仅超级管理员可操作', 403);
+      const no = String(b.order_no || '');
+      const o = q1('SELECT * FROM orders WHERE order_no=? OR id=?', no, Number(b.order_id) || 0);
+      if (!o) return fail('订单不存在');
+      const st = Number(o.state);
+      const nowIso = new Date().toISOString();
+      const sr = Number(o.handover_seller_ready) || 0, br = Number(o.handover_buyer_ready) || 0;
+      if (st === 0 || st === 1 || st === 20) {
+        if (!(sr && br)) {
+          qr('UPDATE orders SET handover_seller_ready=1, handover_buyer_ready=1, updated_at=? WHERE id=?', nowIso, o.id);
+          try { store.audit('管理员确认上号', o.order_no, '管理员手动确认双方上号完毕'); } catch (e) {}
+          return ok({ stage: 'item', state: st }, '已确认上号完毕');
+        }
+        qr('UPDATE orders SET state=2, order_status=2, receipt_status=1, updated_at=? WHERE id=?', nowIso, o.id);
+        try { store.audit('管理员确认出租物品', o.order_no, '管理员手动确认出租物品，订单进入进行中'); } catch (e) {}
+        return ok({ stage: 'receipt', state: 2 }, '已确认出租物品，订单进入进行中');
+      }
+      if (st === 2) {
+        const r = store.completeOrder(o.id, '管理员确认收货');
+        if (!r || !r.ok) return fail((r && r.msg) || '确认失败');
+        return ok({ stage: 'done', state: 3 }, '订单已完成');
+      }
+      return fail('订单已完成，无需继续确认');
     }
     if (p === '/xilumarket.order/confirm_item' && method === 'POST') {
       if (!user) return fail('请先登录', 401);
