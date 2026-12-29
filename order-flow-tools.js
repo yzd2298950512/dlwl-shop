@@ -1,6 +1,14 @@
-/* 订单群「订单状态」面板：仅管理员显示「确认下一步」按钮（普通用户 / 打手不显示） */
+/* 订单群「订单状态 → 订单流程」：超级管理员在每个步骤右侧显示确认按钮（普通用户 / 打手不显示） */
 (function () {
   'use strict';
+  var STEPS = [
+    { label: '已支付', key: 'paid' },
+    { label: '上号对接', key: 'handover' },
+    { label: '打手确认租出物品', key: 'item' },
+    { label: '进行中', key: 'progress' },
+    { label: '打手确认收货', key: 'receipt' },
+    { label: '订单完成', key: 'done' }
+  ];
   function readToken() {
     var v = '';
     try { v = localStorage.getItem('token') || ''; } catch (e) {}
@@ -50,33 +58,66 @@
     }
     return null;
   }
-  function stepOf(stage) {
-    if (stage === 'handover') return { label: '上号对接', action: '确认上号完毕' };
-    if (stage === 'item') return { label: '打手确认租出物品', action: '确认出租物品' };
-    if (stage === 'receipt') return { label: '打手确认收货', action: '确认收货并完成' };
+  function doneOf(key, info) {
+    var st = Number(info.state);
+    var finished = (st === 3 || st === 4 || st === 30);
+    if (key === 'paid') return Number(info.paid) === 1;
+    if (key === 'handover') return Number(info.both_ready) === 1 || st === 2 || finished;
+    if (key === 'item' || key === 'progress') return st === 2 || finished;
+    if (key === 'receipt' || key === 'done') return finished;
+    return false;
+  }
+  function actionOf(key, info) {
+    var st = Number(info.state);
+    if (key === 'paid') {
+      return Number(info.paid) === 1
+        ? { text: '已完成', enabled: false }
+        : { text: '未支付', enabled: false };
+    }
+    if (key === 'handover') return { text: '确认上号', step: 'handover', enabled: true };
+    if (key === 'item') return { text: '确认物品', step: 'item', enabled: true };
+    if (key === 'progress') return { text: '确认进行', step: 'item', enabled: st === 2 ? false : true };
+    if (key === 'receipt') return { text: '确认收货', step: 'receipt', enabled: true };
+    if (key === 'done') return { text: '确认完成', step: 'done', enabled: true };
     return null;
   }
-  function clearAdminBtn(ol) {
+  function mkBtn(text, enabled) {
+    var btn = document.createElement('button');
+    btn.className = 'dlwl-flow-admin';
+    btn.type = 'button';
+    btn.textContent = text;
+    btn.disabled = !enabled;
+    btn.style.cssText = 'position:absolute;right:-2px;top:1px;padding:2px 8px;border:0;border-radius:10px;font-size:11px;line-height:16px;white-space:nowrap;cursor:' +
+      (enabled ? 'pointer' : 'default') + ';background:' + (enabled ? '#2b6cff' : '#e9eef6') + ';color:' + (enabled ? '#fff' : '#8a99ad') + ';';
+    return btn;
+  }
+  function clearAdminBtns(ol) {
     var old = ol.querySelectorAll('.dlwl-flow-admin');
     for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
+    var lis = ol.querySelectorAll('li');
+    for (var j = 0; j < lis.length; j++) lis[j].style.paddingRight = '';
   }
-  function submit(btn, no) {
-    if (btn.disabled) return;
+  function submit(btn, no, step, ol) {
+    if (btn.disabled || ol.getAttribute('data-busy') === '1') return;
+    ol.setAttribute('data-busy', '1');
+    var label = btn.textContent;
     btn.disabled = true;
-    btn.textContent = '提交中…';
-    post('/xilumarket.order/admin_flow_next', { order_no: no }).then(function (j) {
+    btn.textContent = '提交中';
+    post('/xilumarket.order/admin_flow_step', { order_no: no, step: step }).then(function (j) {
+      ol.removeAttribute('data-busy');
       if (j && Number(j.code) === 1) {
-        btn.textContent = (j.msg || '已确认');
+        btn.textContent = '已确认';
         cache = {};
-        setTimeout(function () { location.reload(); }, 800);
+        setTimeout(function () { location.reload(); }, 700);
       } else {
         btn.disabled = false;
-        btn.textContent = btn.getAttribute('data-label') || '确认下一步';
+        btn.textContent = label;
         alert((j && j.msg) || '操作失败');
       }
     }).catch(function () {
+      ol.removeAttribute('data-busy');
       btn.disabled = false;
-      btn.textContent = btn.getAttribute('data-label') || '确认下一步';
+      btn.textContent = label;
     });
   }
   function ensure() {
@@ -86,6 +127,7 @@
       var ol = lists[k];
       var no = orderNoNear(ol);
       if (!no) continue;
+      if (ol.getAttribute('data-busy') === '1') continue;
       var info = cache[no];
       if (!info) {
         if (!cache['_loading_' + no]) {
@@ -98,23 +140,40 @@
         continue;
       }
       /* 普通用户、打手不显示任何按钮 */
-      if (Number(info.is_admin) !== 1) { clearAdminBtn(ol); continue; }
-      var step = stepOf(info.stage);
-      if (!step) { clearAdminBtn(ol); continue; }
-      var li = findStep(ol, step.label);
-      if (!li) continue;
-      var box = li.querySelector('div') || li;
-      if (box.querySelector('.dlwl-flow-admin')) continue;
-      var btn = document.createElement('button');
-      btn.className = 'dlwl-flow-admin';
-      btn.type = 'button';
-      btn.setAttribute('data-label', step.action);
-      btn.textContent = step.action;
-      btn.style.cssText = 'margin-top:8px;padding:5px 16px;border:0;border-radius:15px;background:#2b6cff;color:#fff;font-size:12px;line-height:18px;cursor:pointer';
-      (function (el, code) {
-        el.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); submit(el, code); });
-      })(btn, no);
-      box.appendChild(btn);
+      if (Number(info.is_admin) !== 1) { clearAdminBtns(ol); continue; }
+      for (var s = 0; s < STEPS.length; s++) {
+        var cfg = STEPS[s];
+        var li = findStep(ol, cfg.label);
+        if (!li) continue;
+        li.style.position = 'relative';
+        li.style.paddingRight = '66px';
+        var done = doneOf(cfg.key, info);
+        var act = actionOf(cfg.key, info);
+        if (!act) continue;
+        var exist = li.querySelector('.dlwl-flow-admin');
+        var text = done ? '已完成' : act.text;
+        var enabled = !done && act.enabled;
+        if (exist) {
+          var busy = exist.textContent === '提交中' || exist.textContent === '已确认';
+          if (busy) continue;
+          if (exist.textContent !== text || exist.disabled !== !enabled) {
+            exist.parentNode.removeChild(exist);
+          } else {
+            continue;
+          }
+        }
+        var btn = mkBtn(text, enabled);
+        if (enabled) {
+          (function (el, code, step, host) {
+            el.addEventListener('click', function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              submit(el, code, step, host);
+            });
+          })(btn, no, act.step, ol);
+        }
+        li.appendChild(btn);
+      }
     }
   }
   setInterval(ensure, 2000);

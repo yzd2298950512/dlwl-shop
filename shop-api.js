@@ -778,13 +778,45 @@ function createShopApi(store, rootDir, imHub) {
       else if (st === 2) stage = 'receipt';
       return ok({
         role: isBuyer ? 'buyer' : isSeller ? 'seller' : 'admin', state: st,
-        is_admin: isAdmin ? 1 : 0, stage: stage,
+        is_admin: isAdmin ? 1 : 0, stage: stage, paid: Number(o.pay_status) > 0 ? 1 : 0,
         can_item: isBuyer && (st === 1 || st === 20) && sr === 1 && br === 1,
         can_receipt: isBuyer && st === 2,
         can_handover: (isBuyer || isSeller) && (st === 1 || st === 20 || st === 0) && !myReady,
         my_ready: myReady ? 1 : 0,
         both_ready: bothReady
       });
+    }
+    /* 订单流程：超级管理员在群聊订单面板按步骤手动确认 */
+    if (p === '/xilumarket.order/admin_flow_step' && method === 'POST') {
+      if (!user) return fail('请先登录', 401);
+      if (!/超级管理员/.test(String(user.role || ''))) return fail('仅超级管理员可操作', 403);
+      const no = String(b.order_no || '');
+      const o = q1('SELECT * FROM orders WHERE order_no=? OR id=?', no, Number(b.order_id) || 0);
+      if (!o) return fail('订单不存在');
+      const step = String(b.step || '');
+      const st = Number(o.state);
+      const nowIso = new Date().toISOString();
+      if (st === -1 || st === 6) return fail('订单已取消或已退款');
+      if (!Number(o.pay_status)) return fail('订单尚未支付，无法推进');
+      if (step === 'handover') {
+        if (st === 2 || st === 3) return ok({ state: st }, '已进入进行中');
+        qr('UPDATE orders SET handover_seller_ready=1, handover_buyer_ready=1, updated_at=? WHERE id=?', nowIso, o.id);
+        try { store.audit('管理员确认上号', o.order_no, '管理员手动确认双方上号完毕'); } catch (e) {}
+        return ok({ state: st }, '已确认上号完毕');
+      }
+      if (step === 'item') {
+        if (st === 2 || st === 3) return ok({ state: st }, '订单已在进行中');
+        qr('UPDATE orders SET handover_seller_ready=1, handover_buyer_ready=1, state=2, order_status=2, receipt_status=1, updated_at=? WHERE id=?', nowIso, o.id);
+        try { store.audit('管理员确认出租物品', o.order_no, '管理员手动确认出租物品，订单进入进行中'); } catch (e) {}
+        return ok({ state: 2 }, '已确认出租物品，订单进入进行中');
+      }
+      if (step === 'receipt' || step === 'done') {
+        if (st === 3 || st === 4 || st === 30) return ok({ state: st }, '订单已完成');
+        const r = store.completeOrder(o.id, step === 'receipt' ? '管理员确认收货' : '管理员手动完成订单');
+        if (!r || !r.ok) return fail((r && r.msg) || '确认失败');
+        return ok({ state: 3 }, '订单已完成');
+      }
+      return fail('未知的流程步骤');
     }
     /* 订单流程：超级管理员在群聊订单面板手动确认下一步 */
     if (p === '/xilumarket.order/admin_flow_next' && method === 'POST') {
