@@ -2347,8 +2347,8 @@ function createStore(rootDir) {
             holdRent(fresh);
             holdShareholder(fresh);
             syncProductForOrder(fresh);
-          } else if (Number(p.user_id) > 0) {
-            /* 纯线下出租（没有任何订单）：补建一条线下订单，号主「我的出租订单」和订单群里才能看到订单状态 */
+          } else if (Number(p.user_id) > 0 && !get('SELECT id FROM orders WHERE product_id=? LIMIT 1', id)) {
+            /* 纯线下出租（该商品从未有过任何订单）：补建一条线下订单，号主「我的出租订单」和订单群里才能看到订单状态 */
             const nowTs = Math.floor(Date.now() / 1000);
             const nowText = nowStr();
             const prod = toProduct(p, { viewerId: p.user_id });

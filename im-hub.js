@@ -330,8 +330,22 @@ function createImHub(store) {
   /* 对没有 order_id 的群，用群名/发布编号兜底匹配订单并写回 im_sessions（持久化） */
   const autoLinkCheckedAt = new Map();
   function autoLinkOrder(session, force) {
-    if (!session || session.type !== 'group' || Number(session.order_id) > 0) return session;
+    if (!session || session.type !== 'group') return session;
     const sid = Number(session.id) || 0;
+    const linkedId = Number(session.order_id) || 0;
+    /* 已绑定订单已结束（完成/取消/退款）但该商品又有新的进行中订单时，改绑到新的进行中订单 */
+    if (linkedId > 0) {
+      const cur = raw.get('SELECT id,state,product_id FROM orders WHERE id=?', linkedId);
+      if (cur && [3, 4, 30, -1, 6].indexOf(Number(cur.state)) >= 0) {
+        const act = raw.get("SELECT * FROM orders WHERE product_id=? AND pay_status>0 AND state IN (1,2,20,26,50,52) ORDER BY id DESC LIMIT 1", Number(cur.product_id) || 0);
+        if (act && Number(act.id) !== linkedId) {
+          raw.run('UPDATE im_sessions SET order_id=?, order_no=?, updated_at=? WHERE id=?', Number(act.id) || 0, act.order_no || '', nowStr(), sid);
+          console.log('[im] re-link order: session ' + sid + ' -> order ' + act.id + ' (' + (act.order_no || '') + ')');
+          return getSession(sid) || session;
+        }
+      }
+      return session;
+    }
     const last = Number(autoLinkCheckedAt.get(sid)) || 0;
     if (!force && last && (nowSec() - last) < 60) return session;
     autoLinkCheckedAt.set(sid, nowSec());
