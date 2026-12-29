@@ -578,6 +578,8 @@ function createStore(rootDir) {
   try { run("ALTER TABLE products ADD COLUMN qr_content TEXT DEFAULT ''"); } catch (e) {}
   try { run("ALTER TABLE products ADD COLUMN qr_path TEXT DEFAULT ''"); } catch (e) {}
   try { run("ALTER TABLE users ADD COLUMN mobile_verified INTEGER DEFAULT 0"); } catch (e) {}
+  try { run("ALTER TABLE orders ADD COLUMN handover_seller_ready INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
+  try { run("ALTER TABLE orders ADD COLUMN handover_buyer_ready INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
   try {
     run("UPDATE users SET role='俱乐部打手' WHERE role='俱乐部'");
     run("UPDATE users SET role='出租方' WHERE role='普通用户'");
