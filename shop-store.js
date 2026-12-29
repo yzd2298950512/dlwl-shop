@@ -2374,6 +2374,14 @@ function createStore(rootDir) {
           }
         }
       }
+      /* 后台标记「进行中」：同步把该商品已支付的订单推进到进行中，订单群流程面板才会显示进行中 */
+      if (nextStatus === 'renting') {
+        const renting = all("SELECT * FROM orders WHERE product_id=? AND pay_status=1 AND state IN (0,1,20)", id);
+        for (const o of renting) {
+          run('UPDATE orders SET handover_seller_ready=1, handover_buyer_ready=1, state=2, order_status=2, receipt_status=1, updated_at=? WHERE id=?', nowStr(), o.id);
+          audit('后台标记进行中', o.order_no, '管理员设置商品为进行中，订单同步进入进行中');
+        }
+      }
       const settle = settleProductStatus(id, nextStatus);
       if (settle && settle.ok === false) return settle;
       run('UPDATE products SET status=?, updated_at=?, reviewed_at=CASE WHEN ?=? THEN ? ELSE reviewed_at END WHERE id=?',
