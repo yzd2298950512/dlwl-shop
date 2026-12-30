@@ -924,7 +924,7 @@ function createImHub(store) {
         }
       }
       /* 信封结构与 load_session_list 一致：data.data 放类型标记，data 根放结果字段 */
-      sendJsonWs(conn, { a: 'user_search', data: { data: { type: 'all' }, lately_session: matched, group_chat: [] } });
+      sendJsonWs(conn, { a: 'user_search', data: { type: 'all' }, lately_session: matched, group_chat: [] });
       return;
     }
 
@@ -957,7 +957,7 @@ function createImHub(store) {
           }
         }
       }
-      sendJsonWs(conn, { a: 'search_new_contact', data: { res: res } });
+      sendJsonWs(conn, { a: 'search_new_contact', res: res });
       return;
     }
     /* ---------- 通讯录：好友 / 群聊列表 ---------- */
