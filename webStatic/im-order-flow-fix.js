@@ -1,66 +1,77 @@
-/* 订单流程状态修正 v5：在售时用常驻 CSS 隐藏流程，避免重绘插删导致闪烁 */
+/* 订单流程状态修正 v6：同步隐藏，重绘不闪 */
 (function () {
-  if (window.__imFlowFix === 5) return;
-  window.__imFlowFix = 5;
+  if (window.__imFlowFix === 6) return;
+  window.__imFlowFix = 6;
 
-  var DONE_TEXT = { '在售': 1, '已完成': 1, '已退款': 1, '已取消': 1 };
+  var FINAL_TEXT = { '在售': 1, '已完成': 1, '已退款': 1, '已取消': 1 };
+  var HIDE_FLAG = '__im_flow_hidden';
 
   var st = document.createElement('style');
   st.id = '__im_flow_style';
-  st.textContent = ''
-    + '.native-im__order-info ol li.is-complete>i{background:#2f9e44 !important;border-color:#2f9e44 !important}'
-    + '.native-im__order-info ol li.is-active>i{background:#e8590c !important;border-color:#e8590c !important}'
-    + 'body.__im_on_sale div:has(> .native-im__order-info-title){display:none !important}'
-    + 'body.__im_on_sale [class*="order-info"] > div:has(> .native-im__order-info-title){display:none !important}';
+  st.textContent = '[class*="order-info"] ol li.is-complete>i{background:#2f9e44 !important;border-color:#2f9e44 !important}'
+    + '[class*="order-info"] ol li.is-active>i{background:#e8590c !important;border-color:#e8590c !important}';
   document.head.appendChild(st);
 
-  function currentStatus() {
-    var els = document.querySelectorAll('.native-im__order-info, [class*="order-info"]');
-    for (var i = 0; i < els.length; i++) {
-      var b = els[i].querySelector('strong');
-      if (b) {
-        var t = String(b.textContent || '').trim();
-        if (t) return t;
-      }
+  function statusText() {
+    var strongs = document.querySelectorAll('[class*="order-info"] strong, [class*="order-status"] strong');
+    for (var i = 0; i < strongs.length; i++) {
+      var t = String(strongs[i].textContent || '').trim();
+      if (t && t !== '订单状态') return t;
     }
     return '';
   }
 
-  function fix() {
-    var txt = currentStatus();
-    if (!DONE_TEXT[txt]) {
-      document.body.classList.remove('__im_on_sale');
-      return;
+  function flowBoxes() {
+    var out = [];
+    var titles = document.querySelectorAll('[class*="order-info-title"]');
+    for (var i = 0; i < titles.length; i++) {
+      if (String(titles[i].textContent || '').trim() !== '订单流程') continue;
+      var box = titles[i].parentElement;
+      if (box) out.push(box);
     }
-    var isOnSale = (txt === '在售');
-    /* 用 body class 控制隐藏，重绘后 CSS 立即生效，不再插删节点 */
-    if (isOnSale) document.body.classList.add('__im_on_sale');
-    else document.body.classList.remove('__im_on_sale');
+    return out;
+  }
 
-    if (isOnSale) return;
-
-    var ols = document.querySelectorAll('.native-im__order-info ol, [class*="order-info"] ol');
+  function paintDone() {
+    var ols = document.querySelectorAll('[class*="order-info"] ol');
     Array.prototype.forEach.call(ols, function (ol) {
       Array.prototype.forEach.call(ol.querySelectorAll('li'), function (li) {
         li.classList.add('is-complete');
         li.classList.remove('is-active');
-        var small = li.querySelector('small');
         var span = li.querySelector('span');
-        if (small && span && String(span.textContent || '').indexOf('进行中') >= 0 &&
-            /正在进行中|进行中/.test(String(small.textContent || ''))) {
+        var small = li.querySelector('small');
+        if (span && small && String(span.textContent || '').indexOf('进行中') >= 0) {
           small.textContent = '订单已结束';
         }
       });
     });
   }
 
-  var timer = null;
-  function schedule() {
-    if (timer) return;
-    timer = setTimeout(function () { timer = null; fix(); }, 180);
+  /* 同步执行：Vue 重绘插入节点后，微任务里立刻隐藏，浏览器还没绘制，因此不会闪 */
+  function apply() {
+    var txt = statusText();
+    if (!FINAL_TEXT[txt]) return;
+    var onSale = (txt === '在售');
+    var boxes = flowBoxes();
+    for (var i = 0; i < boxes.length; i++) {
+      var box = boxes[i];
+      if (onSale) {
+        if (box.style.display !== 'none') {
+          box.style.display = 'none';
+          box.setAttribute(HIDE_FLAG, '1');
+        }
+      } else if (box.getAttribute(HIDE_FLAG) === '1') {
+        box.style.display = '';
+        box.removeAttribute(HIDE_FLAG);
+      }
+    }
+    if (!onSale) paintDone();
   }
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
-  setInterval(fix, 2000);
-  schedule();
+
+  new MutationObserver(function () { apply(); }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', apply);
+  window.addEventListener('load', apply);
+  setTimeout(apply, 300);
+  setTimeout(apply, 1200);
 })();
 
