@@ -2175,8 +2175,17 @@ function createStore(rootDir) {
       audit('下架账号', p.name + '（ID ' + p.id + '）', remark || '管理员下架');
     } else if (action === 'online') {
       if (!p.account || !p.password) return { ok: false, msg: '该账号缺少登录账号或密码凭证，无法上架' };
+      /* 上架前先完结该账号仍在进行中的订单，避免后台已恢复在售而聊天里仍显示进行中 */
+      let autoDone = 0;
+      const runningOrders = all("SELECT id FROM orders WHERE product_id=? AND pay_status>0 AND refund_status<>2 AND state IN (1,2,20,26,50,52)", p.id);
+      for (const ro of runningOrders) {
+        try {
+          const rr = completeOrder(ro.id, '管理员上架时自动完结');
+          if (rr && rr.ok) autoDone += 1;
+        } catch (e) {}
+      }
       run("UPDATE products SET status='active', admin_remark=?, updated_at=? WHERE id=?", String(remark || ''), nowStr(), p.id);
-      audit('上架账号', p.name + '（ID ' + p.id + '）', remark || '管理员上架');
+      audit('上架账号', p.name + '（ID ' + p.id + '）', (remark || '管理员上架') + (autoDone ? '，同步完结 ' + autoDone + ' 笔进行中订单' : ''));
     } else {
       return { ok: false, msg: '未知操作' };
     }
