@@ -1,7 +1,7 @@
-/* IM 搜索兜底补丁 v2：自绘搜索结果（吸附到搜索框下方），并隐藏原生组件的「正在搜索…」 */
+/* IM 搜索兜底补丁 v3：接管搜索提交 + 自绘结果面板（支持单聊/群聊/订单群） */
 (function () {
   if (window.__imSearchFix) return;
-  window.__imSearchFix = 2;
+  window.__imSearchFix = 3;
 
   function report(tag, payload) {
     try {
@@ -16,6 +16,8 @@
   var OrigWS = window.WebSocket;
   if (!OrigWS) return;
   var WSREF = null;
+  var lastSig = '';
+  var lastAt = 0;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -25,6 +27,17 @@
 
   function wsSend(c, a, data) {
     try { if (WSREF && WSREF.readyState === 1) WSREF.send(JSON.stringify({ c: c, a: a, data: data || {} })); } catch (e) {}
+  }
+
+  function submitSearch(kw) {
+    var v = String(kw || '').trim();
+    if (!v) return;
+    var now = Date.now();
+    if (v === lastSig && now - lastAt < 400) return;
+    lastSig = v;
+    lastAt = now;
+    wsSend('User', 'search', { keyword: v, method: 'lately-session|group-chat', type: 'all' });
+    report('fix_send_search', { kw: v });
   }
 
   function hideNativeLoading() {
@@ -47,18 +60,26 @@
     if (Array.isArray(ls)) {
       ls.forEach(function (it) {
         var si = (it && (it.sessionInfo || it.info)) || it || {};
-        var p = si.pushUser || si.sessionUser || si.user || {};
-        var uid = Number(p.id) || 0;
+        var isGroup = si.type === 'group';
+        var p = si.pushUser || si.sessionUser || si.user || si.groupChatInfo || {};
+        var uid = isGroup ? 0 : (Number(p.id) || 0);
         var sid = Number(si.id) || 0;
         if (!uid && !sid) return;
-        out.push({ uid: uid, sid: sid, nick: p.nickname || si.nickname || ('用户' + (uid || sid)), avatar: p.avatar || si.avatar || '', desc: '会话 ' + (sid || '-') + (uid ? ' · 用户ID ' + uid : '') });
+        var desc;
+        if (isGroup) {
+          var on = (si.orderGroup && si.orderGroup.order_no) || '';
+          desc = '群聊 · ' + (on ? '订单 ' + on : '会话 ' + sid);
+        } else {
+          desc = '会话 ' + (sid || '-') + (uid ? ' · 用户ID ' + uid : '');
+        }
+        out.push({ uid: uid, sid: sid, nick: p.nickname || si.nickname || ('会话' + sid), avatar: p.avatar || si.avatar || '', desc: desc, isGroup: isGroup });
       });
     }
     if (Array.isArray(res)) {
       res.forEach(function (r) {
         var uid = Number(r.id) || 0;
         if (!uid) return;
-        out.push({ uid: uid, sid: 0, nick: r.nickname || ('用户' + uid), avatar: r.avatar || '', desc: (r.type === 'group' ? '群聊 · ' : '用户ID ') + uid + (r.bio ? ' · ' + r.bio : '') });
+        out.push({ uid: uid, sid: 0, nick: r.nickname || ('用户' + uid), avatar: r.avatar || '', desc: (r.type === 'group' ? '群聊 · ' : '用户ID ') + uid + (r.bio ? ' · ' + r.bio : ''), isGroup: r.type === 'group' });
       });
     }
     return out;
@@ -111,7 +132,7 @@
           + '<div style="color:#999;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(it.desc) + '</div>'
           + '</div>'
           + '<button data-i="' + i + '" data-act="open" style="flex:none;border:0;background:#3b6ef6;color:#fff;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer">打开</button>'
-          + '<button data-i="' + i + '" data-act="add" style="flex:none;border:1px solid #dfe3ea;background:#fff;color:#444;border-radius:8px;padding:6px 8px;font-size:12px;cursor:pointer">加好友</button>'
+          + (it.isGroup ? '' : '<button data-i="' + i + '" data-act="add" style="flex:none;border:1px solid #dfe3ea;background:#fff;color:#444;border-radius:8px;padding:6px 8px;font-size:12px;cursor:pointer">加好友</button>')
           + '</div>';
       });
       list.innerHTML = html;
@@ -119,8 +140,8 @@
         btn.onclick = function () {
           var it = items[Number(btn.getAttribute('data-i'))] || {};
           if (btn.getAttribute('data-act') === 'open') {
-            wsSend('Message', 'openSession', { id: it.sid || it.uid, type: 'user' });
-            report('fix_open', { sid: it.sid, uid: it.uid });
+            wsSend('Message', 'openSession', { id: it.sid || it.uid, type: it.isGroup ? 'group' : 'user' });
+            report('fix_open', { sid: it.sid, uid: it.uid, g: it.isGroup ? 1 : 0 });
           } else {
             wsSend('User', 'createNewContact', { id: it.uid });
             btn.textContent = '已添加';
@@ -135,6 +156,23 @@
     hideNativeLoading();
   }
 
+  /* 接管搜索框提交：不依赖原生 store 的 search 方法 */
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var el = e.target;
+    if (!el || el.tagName !== 'INPUT') return;
+    var ph = String(el.getAttribute('placeholder') || '');
+    if (ph.indexOf('搜索') < 0) return;
+    submitSearch(el.value);
+  }, true);
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t || t.tagName !== 'BUTTON') return;
+    if (String(t.textContent || '').trim() !== '搜索') return;
+    var box = document.querySelector('input[type="search"]') || document.querySelector('input[placeholder*="搜索"]');
+    if (box) submitSearch(box.value);
+  }, true);
+
   function hook(ws) {
     WSREF = ws;
     try {
@@ -146,7 +184,7 @@
         var data = d.data || {};
         var items = pickList(d);
         report('fix_' + a, { dataLen: (data.lately_session || []).length, topLen: (d.lately_session || []).length, resLen: (data.res || []).length, n: items.length });
-        render(items, a === 'user_search' ? '未找到该手机号/昵称对应的账号' : '未找到相关用户，请检查手机号是否正确');
+        render(items, a === 'user_search' ? '未找到该手机号/昵称/订单号对应的结果' : '未找到相关用户，请检查手机号是否正确');
         setTimeout(hideNativeLoading, 120);
         setTimeout(hideNativeLoading, 600);
       });

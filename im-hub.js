@@ -1134,6 +1134,21 @@ function createImHub(store) {
           }
         } catch (e2) { searchErr = String((e2 && e2.message) || e2); }
       }
+      /* 订单群搜索：支持按订单号/群名查找，客服可跨会话检索 */
+      if (kw) {
+        try {
+          const isStaff = Number(user.is_admin) === 1 || /管理员|客服/.test(String(user.role || ''));
+          const like = '%' + kw + '%';
+          const gs = isStaff
+            ? raw.all("SELECT s.* FROM im_sessions s WHERE s.type='group' AND (LOWER(COALESCE(s.title,'')) LIKE ? OR LOWER(COALESCE(s.order_no,'')) LIKE ?) ORDER BY s.id DESC LIMIT 20", like, like)
+            : raw.all("SELECT s.* FROM im_sessions s JOIN im_members m ON m.session_id=s.id AND m.user_id=? WHERE s.type='group' AND (LOWER(COALESCE(s.title,'')) LIKE ? OR LOWER(COALESCE(s.order_no,'')) LIKE ?) ORDER BY s.id DESC LIMIT 20", user.id, like, like);
+          for (const g of gs) {
+            if (!memberOf(g.id, user.id) && isStaff) addMember(g.id, user.id, 'csr');
+            const dupG = matched.some((x) => Number((x.sessionInfo || {}).id) === Number(g.id));
+            if (!dupG) matched.unshift(sessionListItem(g, user.id));
+          }
+        } catch (e4) {}
+      }
       try {
         require('fs').appendFileSync(require('path').join(__dirname, 'data', 'im_act.log'), new Date().toISOString() + ' search kw=' + kw + ' hit=' + hitCount + ' ret=' + matched.length + ' err=' + searchErr + '\n');
       } catch (e3) {}
