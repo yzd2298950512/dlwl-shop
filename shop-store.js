@@ -1107,8 +1107,9 @@ function createStore(rootDir) {
   }
   /* 有效订单：已支付且未退款，且处于进行中/已完结（取消、退款、未支付的单不再把号钉死在「已出租」） */
   function hasRealOrder(pid) {
+    /* 仅进行中的订单才算占用；已完结(3,4,30)不应让商品永久从大厅消失 */
     return !!get(`SELECT 1 FROM orders WHERE product_id=? AND pay_status>0 AND refund_status<>2
-      AND state IN (1,2,20,26,50,52,3,4,30) LIMIT 1`, pid);
+      AND state IN (1,2,20,26,50,52) LIMIT 1`, pid);
   }
 
   /* 列表卡片缩略图：若已生成 <原图>.thumb.webp，则列表只下载这张小图（详情页仍用原图） */
