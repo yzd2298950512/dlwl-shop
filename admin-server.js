@@ -479,6 +479,17 @@ function createAdminServer(rootDir, store, imHub) {
       if (!r.ok) fail(res, r.msg); else ok(res, { message: r.message || null });
       return true;
     }
+    if (p === '/complaints' && method === 'GET') {
+      const r = imHub ? imHub.adminComplaints({ status: qp.get('status'), q: qp.get('q'), page: qp.get('page'), pageSize: qp.get('pageSize') }) : { total: 0, list: [] };
+      ok(res, r);
+      return true;
+    }
+    if (p === '/complaints/handle' && method === 'POST') {
+      const b = await readBody(req);
+      const r = imHub ? imHub.adminComplaintHandle(Number(b.id) || 0, Number(b.status)) : { ok: false, msg: '聊天服务未启用' };
+      if (!r.ok) fail(res, r.msg); else ok(res, { ok: true });
+      return true;
+    }
     if (p === '/accounts/export' && method === 'GET') {
       const text = store.exportProductsText({ q: qp.get('q'), status: qp.get('status') });
       ok(res, { text, count: text ? text.split('\n').filter(Boolean).length : 0 });

@@ -1607,6 +1607,44 @@ function createImHub(store) {
       for (const m of ms) { try { sendToUser(m.user_id, { a: 'reload_session_list', data: {} }); } catch (e) {} }
       return { ok: true };
     },
+    adminComplaints: function (opts) {
+      opts = opts || {};
+      const stRaw = opts.status;
+      const page = Math.max(1, Number(opts.page) || 1);
+      const ps = Math.min(100, Math.max(1, Number(opts.pageSize) || 20));
+      const q = String(opts.q || '').trim();
+      const where = [];
+      const args = [];
+      if (stRaw !== undefined && stRaw !== null && String(stRaw) !== '') {
+        where.push('status=?');
+        args.push(Number(stRaw) || 0);
+      }
+      if (q) {
+        where.push('(describe LIKE ? OR mobile LIKE ? OR CAST(user_id AS TEXT)=?)');
+        args.push('%' + q + '%', '%' + q + '%', q);
+      }
+      const w = where.length ? (' WHERE ' + where.join(' AND ')) : '';
+      const totalRow = raw.get('SELECT COUNT(*) AS c FROM im_reports' + w, ...args);
+      const total = Number(totalRow && totalRow.c) || 0;
+      const rows = raw.all('SELECT * FROM im_reports' + w + ' ORDER BY id DESC LIMIT ? OFFSET ?', ...args, ps, (page - 1) * ps);
+      const list = rows.map(function (r) {
+        const u = getUser(Number(r.user_id) || 0) || {};
+        return {
+          id: r.id, user_id: r.user_id, session_id: r.session_id, type: r.type,
+          describe: r.describe, mobile: r.mobile, images: r.images,
+          status: r.status, created_at: r.created_at,
+          nickname: u.nickname || '', user_phone: u.mobile || u.phone || ''
+        };
+      });
+      return { total: total, page: page, pageSize: ps, list: list };
+    },
+    adminComplaintHandle: function (id, status) {
+      const rid = Number(id) || 0;
+      if (!rid) return { ok: false, msg: '参数错误' };
+      const st = [0, 1, 2].indexOf(Number(status)) >= 0 ? Number(status) : 1;
+      raw.run('UPDATE im_reports SET status=? WHERE id=?', st, rid);
+      return { ok: true, status: st };
+    },
     sendCustomMessage: function (sessionId, senderId, type, message) {
       const ss = getSession(Number(sessionId) || 0);
       if (!ss) return null;
