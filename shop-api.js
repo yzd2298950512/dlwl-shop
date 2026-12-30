@@ -786,6 +786,23 @@ function createShopApi(store, rootDir, imHub) {
         both_ready: bothReady
       });
     }
+    /* IM 群成员：供 @ 面板使用（默认取该用户最近活跃的群） */
+    if (p === '/xilumarket.order/im_group_members') {
+      if (!user) return fail('请先登录', 401);
+      const map = globalThis.__imLastGroup || {};
+      let sid = Number(b.session_id) || Number(map[user.id]) || 0;
+      if (!sid) {
+        const g = q1("SELECT s.id AS id FROM im_members m JOIN im_sessions s ON s.id=m.session_id WHERE m.user_id=? AND s.type='group' ORDER BY COALESCE(s.last_msg_at,'') DESC, s.id DESC LIMIT 1", user.id);
+        sid = Number(g && g.id) || 0;
+      }
+      let rows = [];
+      if (sid) {
+        try {
+          rows = store.raw.all("SELECT u.id AS id, u.nickname AS nickname, u.avatar AS avatar FROM im_members m JOIN users u ON u.id=m.user_id WHERE m.session_id=? ORDER BY u.id", sid);
+        } catch (e) { rows = []; }
+      }
+      return ok({ session_id: sid, list: rows.map((r) => ({ id: Number(r.id) || 0, nickname: String(r.nickname || ('用户' + String(r.id))), avatar: String(r.avatar || '/webStatic/donglai-day.png') })) });
+    }
     /* 订单流程：前端探测（定位面板失败时用于排查） */
     if (p === '/xilumarket.order/flow_probe') {
       try {

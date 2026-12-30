@@ -635,6 +635,11 @@ function createImHub(store) {
   function handleAction(conn, msg) {
     const c = String(msg.c || '');
     const a = String(msg.a || '');
+    try {
+      if (/^(groupChatAt|groupChatMember|infoDetail|loadContact|search|searchNewContact|openSession|loadSessionList)$/.test(String(msg.a || ''))) {
+        require('fs').appendFileSync(require('path').join(__dirname, 'data', 'im_act.log'), new Date().toISOString() + ' ' + String(msg.c) + '/' + String(msg.a) + ' uid=' + (conn.userId || 0) + ' d=' + JSON.stringify(msg.data || {}).slice(0, 200) + '\n');
+      }
+    } catch (e) {}
     const d = msg.data && typeof msg.data === 'object' ? msg.data : {};
 
     if (c === 'ImBase' && a === 'login') {
@@ -679,6 +684,9 @@ function createImHub(store) {
       if (!session || !memberOf(sid, user.id)) {
         sendJsonWs(conn, { a: 'load_session', data: { info: {}, data: { page: Number(d.page) || 1, session_id: sid, client_load_token: Number(d.client_load_token) || 0 }, message: [], nextpage: 0 } });
         return;
+      }
+      if (session.type === 'group') {
+        try { globalThis.__imLastGroup = globalThis.__imLastGroup || {}; globalThis.__imLastGroup[user.id] = sid; } catch (e) {}
       }
       const page = Math.max(1, Number(d.page) || 1);
       const totalRow = raw.get('SELECT COUNT(*) AS c FROM im_messages WHERE session_id=?', sid);
@@ -765,6 +773,9 @@ function createImHub(store) {
       if (!session) return;
       if (memberOf(session.id, user.id)) raw.run('UPDATE im_members SET hidden=0 WHERE session_id=? AND user_id=? AND hidden=1', session.id, user.id);
       conn.activeSessionId = session.id;
+      if (session.type === 'group') {
+        try { globalThis.__imLastGroup = globalThis.__imLastGroup || {}; globalThis.__imLastGroup[user.id] = session.id; } catch (e) {}
+      }
       const last = lastMessageRow(session.id);
       sendJsonWs(conn, {
         a: 'open_session',
@@ -881,11 +892,25 @@ function createImHub(store) {
       sendJsonWs(conn, { a: 'reload_session_list', data: {} });
       return;
     }
+    /* ---------- 会话/群资料 ---------- */
+    if (c === 'User' && a === 'infoDetail') {
+      const sid = Number(d.id) || 0;
+      const ses = getSession(sid);
+      if (ses && ses.type === 'group' && memberOf(sid, user.id)) {
+        const mem = membersOf(sid);
+        const lead = mem.find((x) => Number(x.is_admin) === 1) || mem[0] || {};
+        sendJsonWs(conn, { a: 'info-detail', data: { type: 'group' }, info: { id: ses.id, type: 'group', chat_id: ses.id, nickname: groupDisplayName(ses), avatar: LOGO, user_count: mem.length, max_user_count: 500, bio: '', leader: { id: Number(lead.user_id) || 0, nickname: lead.nickname || '', avatar: lead.avatar || LOGO } } });
+        return;
+      }
+      sendJsonWs(conn, { a: 'info-detail', data: { type: String(d.type || '') }, info: null });
+      return;
+    }
     /* ---------- 群聊 @：返回可 @ 的群成员（按关键字过滤） ---------- */
     if (c === 'Message' && a === 'groupChatAt') {
       const sid = Number(d.session_id) || 0;
       const kw = String(d.keywords || '').trim().toLowerCase();
       const gs = getSession(sid);
+      try { globalThis.__imLastGroup = globalThis.__imLastGroup || {}; globalThis.__imLastGroup[user.id] = sid; } catch (e) {}
       const list = [];
       if (gs && memberOf(sid, user.id)) {
         for (const mm of membersOf(sid)) {
@@ -898,6 +923,7 @@ function createImHub(store) {
           if (list.length >= 300) break;
         }
       }
+      try { require('fs').appendFileSync(require('path').join(__dirname, 'data', 'im_act.log'), new Date().toISOString() + ' groupChatAt sid=' + sid + ' gs=' + (!!gs) + ' member=' + !!memberOf(sid, user.id) + ' ret=' + list.length + '\n'); } catch (e) {}
       sendJsonWs(conn, { a: 'group_chat_at', data: { session_id: sid, keywords: String(d.keywords || '') }, group_member: list });
       return;
     }
