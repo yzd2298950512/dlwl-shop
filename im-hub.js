@@ -881,6 +881,42 @@ function createImHub(store) {
       sendJsonWs(conn, { a: 'reload_session_list', data: {} });
       return;
     }
+    /* ---------- 群聊 @：返回可 @ 的群成员（按关键字过滤） ---------- */
+    if (c === 'Message' && a === 'groupChatAt') {
+      const sid = Number(d.session_id) || 0;
+      const kw = String(d.keywords || '').trim().toLowerCase();
+      const gs = getSession(sid);
+      const list = [];
+      if (gs && memberOf(sid, user.id)) {
+        for (const mm of membersOf(sid)) {
+          const uid = Number(mm.user_id) || 0;
+          if (!uid) continue;
+          const nm = String(mm.nickname || ('用户' + uid));
+          const mb = String((getUser(uid) || {}).mobile || '');
+          if (kw && nm.toLowerCase().indexOf(kw) < 0 && mb.indexOf(kw) < 0) continue;
+          list.push({ id: uid, nickname: nm, avatar: mm.avatar || LOGO, type: 'user', is_admin: Number(mm.is_admin) || 0 });
+          if (list.length >= 300) break;
+        }
+      }
+      sendJsonWs(conn, { a: 'group_chat_at', data: { session_id: sid, keywords: String(d.keywords || '') }, group_member: list });
+      return;
+    }
+    /* ---------- 群成员列表（群设置 / 成员管理） ---------- */
+    if (c === 'Message' && a === 'groupChatMember') {
+      const sid = Number(d.id) || 0;
+      const gs = getSession(sid);
+      const list = [];
+      if (gs && memberOf(sid, user.id)) {
+        for (const mm of membersOf(sid)) {
+          const uid = Number(mm.user_id) || 0;
+          if (!uid) continue;
+          list.push({ id: uid, nickname: mm.nickname || ('用户' + uid), avatar: mm.avatar || LOGO, type: 'user', role: mm.role || 'member', is_admin: Number(mm.is_admin) || 0 });
+          if (list.length >= 300) break;
+        }
+      }
+      sendJsonWs(conn, { a: 'group_chat_member', group_member: list, group_member_total: list.length, info: null });
+      return;
+    }
     if (c === 'Message' && a === 'messageOperation') {
       const mid = Number(d.id) || 0;
       const act = String(d.action || '');
