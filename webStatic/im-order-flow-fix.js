@@ -1,7 +1,7 @@
 /* 订单流程状态修正 v1：订单已结束（在售/已完成）时，流程节点全部置为完成并统一配色 */
 (function () {
-  if (window.__imFlowFix === 3) return;
-  window.__imFlowFix = 3;
+  if (window.__imFlowFix === 4) return;
+  window.__imFlowFix = 4;
 
   var st = document.createElement('style');
   st.textContent = '.native-im__order-info ol li.is-complete>i,.native-im__order-info ol li.is-complete>i::after{background:#2f9e44 !important;border-color:#2f9e44 !important}.native-im__order-info ol li.is-active>i{background:#e8590c !important;border-color:#e8590c !important}';
@@ -41,20 +41,33 @@
         }
       });
     });
-    /* 在售：该订单已结束，历史流程与当前状态冲突，整块隐藏 */
+    /* 在售：该订单已结束，历史流程与当前状态冲突，直接从 DOM 移除 */
     var titles = document.querySelectorAll('.native-im__order-info-title, [class*="order-info-title"]');
     Array.prototype.forEach.call(titles, function (t) {
       if (String(t.textContent || '').trim() !== '订单流程') return;
       var box = t.parentElement;
       if (!box) return;
       if (isOnSale) {
-        if (!box.getAttribute('data-old-display')) box.setAttribute('data-old-display', box.style.display || '');
-        box.style.display = 'none';
-      } else if (box.getAttribute('data-old-display') !== null) {
-        box.style.display = box.getAttribute('data-old-display');
-        box.removeAttribute('data-old-display');
+        if (box.parentElement) {
+          window.__imFlowSaved = { html: box.outerHTML, parent: box.parentElement, next: box.nextSibling || null };
+          if (box.parentElement) box.parentElement.removeChild(box);
+        }
       }
     });
+    /* 非在售状态且此前被移除过，则还原流程区块 */
+    if (!isOnSale && window.__imFlowSaved && !document.querySelector('.native-im__order-info ol, [class*="order-info"] ol')) {
+      var sv = window.__imFlowSaved;
+      try {
+        var wrap = document.createElement('div');
+        wrap.innerHTML = sv.html;
+        var node = wrap.firstElementChild;
+        if (node && sv.parent && document.body.contains(sv.parent)) {
+          if (sv.next && sv.next.parentNode === sv.parent) sv.parent.insertBefore(node, sv.next);
+          else sv.parent.appendChild(node);
+          window.__imFlowSaved = null;
+        }
+      } catch (e) {}
+    }
   }
 
   var timer = null;
