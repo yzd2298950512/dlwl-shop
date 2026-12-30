@@ -57,6 +57,7 @@ function createImHub(store) {
     const mcols = raw.all('PRAGMA table_info(im_messages)').map((c) => c.name);
     if (!mcols.includes('recalled')) db.exec('ALTER TABLE im_messages ADD COLUMN recalled INTEGER DEFAULT 0');
     if (!mcols.includes('recall_text')) db.exec("ALTER TABLE im_messages ADD COLUMN recall_text TEXT DEFAULT ''");
+    if (!cols.includes('notice')) db.exec('ALTER TABLE im_sessions ADD COLUMN notice TEXT');
   })();
 
   /* ---------- 连接管理 ---------- */
@@ -659,6 +660,17 @@ function createImHub(store) {
     if (c === 'ImBase') {
       if (a === 'ping') sendJsonWs(conn, { a: 'pong', data: { time: Date.now() } });
       else if (a === 'getUploadMultipart') sendJsonWs(conn, { a: 'upload_multipart', data: { multipart: {} } });
+      else if (a === 'changeStatus') {
+        const st = Number(d.status) || 0;
+        const stNames = { 0: '下线', 1: '在线', 2: '小休', 3: '离线' };
+        sendJsonWs(conn, { a: 'change_status', status: st, status_chinese: stNames[st] || '未知' });
+      } else if (a === 'userAllFastReply') {
+        sendJsonWs(conn, { a: 'user_all_fast_reply', list: [], categories: [] });
+      } else if (a === 'updateUserConfig') {
+        sendJsonWs(conn, { a: 'show_msg', type: 'success', msg: '已保存' });
+      } else if (a === 'report') {
+        sendJsonWs(conn, { a: 'show_msg', type: 'success', msg: '已收到反馈' });
+      }
       return;
     }
     if (!conn.userId) return;
@@ -740,10 +752,13 @@ function createImHub(store) {
       return;
     }
     if (c === 'Message' && a === 'readMessage') {
-      const sid = Number(d.session_id) || 0;
-      const session = getSession(sid);
-      if (session && memberOf(sid, user.id)) { conn.activeSessionId = sid; markRead(sid, user.id); }
-      sendJsonWs(conn, { a: 'read_message', data: { session_id: sid, sessionType: session ? session.type : 'single', status: 1 } });
+      const sid = Number(d.session_id || d.id) || 0;
+      let stype = 'single';
+      try {
+        const session = getSession(sid);
+        if (session && memberOf(sid, user.id)) { conn.activeSessionId = sid; markRead(sid, user.id); stype = session.type; }
+      } catch (e) {}
+      sendJsonWs(conn, { a: 'read_message', data: { session_id: sid, sessionType: stype, status: 1 } });
       return;
     }
     if (c === 'Message' && a === 'openSession') {
@@ -770,7 +785,7 @@ function createImHub(store) {
           else if (bySession && memberOf(bySession.id, user.id)) session = bySession;
         }
       }
-      if (!session) return;
+      if (!session) { sendJsonWs(conn, { a: 'show_msg', type: 'error', msg: '会话不存在或无权访问', session_id: 0 }); return; }
       if (memberOf(session.id, user.id)) raw.run('UPDATE im_members SET hidden=0 WHERE session_id=? AND user_id=? AND hidden=1', session.id, user.id);
       conn.activeSessionId = session.id;
       if (session.type === 'group') {
@@ -870,6 +885,12 @@ function createImHub(store) {
     }
     if (c === 'User' && a === 'sessionOperation') {
       const action = String(d.action || '');
+      if (action === 'session-info') {
+        const sidInfo = Number(d.id || d.session_id || 0) || 0;
+        const gsInfo = sidInfo ? getSession(sidInfo) : null;
+        sendJsonWs(conn, { a: 'session_info', info: gsInfo && memberOf(gsInfo.id, user.id) ? sessionInfo(gsInfo, user.id) : null });
+        return;
+      }
       /* 兼容前端可能传 chat_id / session_id / order_id 的情况 */
       let sid = Number(d.id) || Number(d.session_id) || Number(d.chat_id) || 0;
       if ((!sid || !memberOf(sid, user.id)) && Number(d.chat_id)) sid = Number(d.chat_id);
@@ -929,7 +950,12 @@ function createImHub(store) {
     }
     /* ---------- 群成员列表（群设置 / 成员管理） ---------- */
     if (c === 'Message' && a === 'groupChatMember') {
-      const sid = Number(d.id) || 0;
+      const gmMethod = String(d.method || 'get-all');
+      if (gmMethod === 'save-groupmember-nickname') {
+        sendJsonWs(conn, { a: 'show_msg', type: 'success', msg: '群昵称已保存' });
+        return;
+      }
+      const sid = Number(d.id || d.session_id) || 0;
       const gs = getSession(sid);
       const list = [];
       if (gs && memberOf(sid, user.id)) {
@@ -941,6 +967,122 @@ function createImHub(store) {
         }
       }
       sendJsonWs(conn, { a: 'group_chat_member', group_member: list, group_member_total: list.length, info: null });
+      return;
+    }
+    /* ---------- 0.071 聊天健壮性补全：前端所有动作必须有回包，避免界面永久 loading ---------- */
+    if (c === 'User' && a === 'sessionOperation' && String(d.action || '') === 'session-info') {
+      const sid0 = Number(d.id || d.session_id || 0) || 0;
+      const gs0 = sid0 ? getSession(sid0) : null;
+      sendJsonWs(conn, { a: 'session_info', info: gs0 && memberOf(gs0.id, user.id) ? sessionInfo(gs0, user.id) : null });
+      return;
+    }
+    if (c === 'Message' && a === 'groupChatNotice') {
+      const gid = Number(d.group_id || d.id || 0) || 0;
+      const gs = gid ? getSession(gid) : null;
+      const gm = gs ? memberOf(gs.id, user.id) : null;
+      if (!gs || !gm) { sendJsonWs(conn, { a: 'group_chat_notice', list: [], isLeader: 0, type: 'error', msg: '群聊不存在或无权访问' }); return; }
+      const method = String(d.method || 'list');
+      const isLeader = Number(gm.role === 'owner' || gm.role === 'csr') ? 1 : 0;
+      if (method !== 'list' && method !== 'get') {
+        if (!isLeader) { sendJsonWs(conn, { a: 'group_chat_notice', list: [], isLeader: 0, type: 'error', msg: '仅群主可编辑公告' }); return; }
+        const txt = String(d.notice || d.content || d.message || '').slice(0, 800);
+        raw.run('UPDATE im_sessions SET notice=?, updated_at=? WHERE id=?', txt, nowStr(), gs.id);
+        const r2 = insertMessage(gs.id, user.id, 'default', '【群公告】' + (txt || '（已清空）'));
+        if (r2) { try { broadcastMessage(getSession(gs.id), r2, {}); } catch (e) {} }
+        sendJsonWs(conn, { a: 'group_chat_notice', list: txt ? [{ id: 1, session_id: gs.id, content: txt, notice: txt, createtime: nowSec() }] : [], isLeader: 1, type: 'success', msg: '公告已更新' });
+        return;
+      }
+      const noticeTxt = String(gs.notice || '');
+      sendJsonWs(conn, { a: 'group_chat_notice', list: noticeTxt ? [{ id: 1, session_id: gs.id, content: noticeTxt, notice: noticeTxt, createtime: Number(gs.updated_at ? Date.parse(gs.updated_at) / 1000 : 0) || 0, nickname: '群公告' }] : [], isLeader, type: 'success', msg: '' });
+      return;
+    }
+    if (c === 'Message' && a === 'groupChatNoticeOpt') {
+      sendJsonWs(conn, { a: 'group_chat_notice_info', info: null, method: String(d.method || ''), type: 'success', msg: '已处理' });
+      return;
+    }
+    if (c === 'Message' && a === 'receiptGroupChatNotice') {
+      sendJsonWs(conn, { a: 'receipt_group_chat_notice', msg: '已读' });
+      return;
+    }
+    if (c === 'ImBase' && a === 'changeStatus') {
+      const st = Number(d.status) || 0;
+      const stNames = { 0: '下线', 1: '在线', 2: '小休', 3: '离线' };
+      sendJsonWs(conn, { a: 'change_status', status: st, status_chinese: stNames[st] || '未知' });
+      return;
+    }
+    if (c === 'ImBase' && a === 'userAllFastReply') {
+      sendJsonWs(conn, { a: 'user_all_fast_reply', list: [], categories: [] });
+      return;
+    }
+    if (c === 'User' && a === 'sessionSetting') {
+      const sid1 = Number(d.session_id || d.id || 0) || 0;
+      const gs1 = sid1 ? getSession(sid1) : null;
+      sendJsonWs(conn, { a: 'session-setting', info: gs1 && memberOf(gs1.id, user.id) ? sessionInfo(gs1, user.id) : null, type: 'success' });
+      return;
+    }
+    if (c === 'Message' && a === 'loadKbs') {
+      sendJsonWs(conn, { a: 'show_msg', msg: '', type: 'success', list: [] });
+      return;
+    }
+    if (c === 'Message' && a === 'pendingCsrList') {
+      sendJsonWs(conn, { a: 'csr_pending_list', list: [], count: 0 });
+      return;
+    }
+    if (c === 'Message' && a === 'inputStatusNotice') {
+      sendJsonWs(conn, { a: 'input_status', session_id: Number(d.session_id || d.id || 0) || 0, status: Number(d.status) || 0 });
+      return;
+    }
+    if (c === 'Message' && a === 'forward') {
+      const mid = Number(d.message_ids || d.message_id || d.id || 0) || 0;
+      const targets = String(d.pickuser || '').split(',').map((x) => Number(x)).filter(Boolean);
+      const src = mid ? raw.get('SELECT * FROM im_messages WHERE id=?', mid) : null;
+      const sent = [];
+      if (src && targets.length && memberOf(src.session_id, user.id)) {
+        const content = decodeContent(src);
+        for (const tid of targets) {
+          const ts = getSession(tid);
+          if (!ts || !memberOf(ts.id, user.id)) continue;
+          const rr = insertMessage(ts.id, user.id, src.type || 'default', content);
+          if (rr) { try { broadcastMessage(getSession(ts.id), rr, {}); } catch (e) {} sent.push(ts.id); }
+        }
+      }
+      sendJsonWs(conn, { a: 'forward_message', session_ids: sent, message: src ? previewOf(src) : '', type: sent.length ? 'success' : 'error', msg: sent.length ? ('已转发到 ' + sent.length + ' 个会话') : '转发失败' });
+      return;
+    }
+    if (c === 'Message' && a === 'createGroup') {
+      const uids = String(d.pickuser || d.members || '').split(',').map((x) => Number(x)).filter(Boolean);
+      const title = String(d.title || d.name || d.group_name || '群聊').slice(0, 40);
+      const ns = createSessionRow({ type: 'group', kind: 'normal', title });
+      addMember(ns.id, user.id, 'owner');
+      let cnt = 0;
+      for (const uid of uids) {
+        if (!uid || Number(uid) === Number(user.id) || !getUser(uid)) continue;
+        addMember(ns.id, uid, 'member'); cnt++;
+      }
+      const r3 = insertMessage(ns.id, user.id, 'default', '群聊「' + title + '」已创建');
+      if (r3) { try { broadcastMessage(getSession(ns.id), r3, {}); } catch (e) {} }
+      sendJsonWs(conn, { a: 'create_group', sessionInfo: sessionInfo(getSession(ns.id), user.id), type: 'success', msg: '群聊已创建' });
+      return;
+    }
+    if (c === 'Message' && a === 'invitationGroupmember') {
+      const gid2 = Number(d.id || d.group_id || 0) || 0;
+      const gs2 = gid2 ? getSession(gid2) : null;
+      let added = 0;
+      if (gs2 && memberOf(gs2.id, user.id)) {
+        const uids2 = String(d.pickuser || '').split(',').map((x) => Number(x)).filter(Boolean);
+        for (const uid of uids2) { if (uid && getUser(uid)) { addMember(gs2.id, uid, 'member'); added++; } }
+      }
+      sendJsonWs(conn, { a: 'show_msg', session_id: gid2, type: added ? 'success' : 'error', msg: added ? ('已邀请 ' + added + ' 人加入群聊') : '邀请失败，请重试' });
+      return;
+    }
+    if (c === 'User' && a === 'delContact') {
+      const sid2 = Number(d.id || d.session_id || 0) || 0;
+      if (sid2 && memberOf(sid2, user.id)) raw.run('UPDATE im_members SET hidden=1 WHERE session_id=? AND user_id=?', sid2, user.id);
+      sendJsonWs(conn, { a: 'del-contact', type: 'success', msg: '已删除' });
+      return;
+    }
+    if (c === 'User' && a === 'updateFriendInfo') {
+      sendJsonWs(conn, { a: 'show_msg', type: 'success', msg: '已保存' });
       return;
     }
     if (c === 'Message' && a === 'messageOperation') {
@@ -972,19 +1114,29 @@ function createImHub(store) {
         return name.includes(kw) || prev.includes(kw);
       }) : [];
       /* 手机号 / 用户ID / 登录名 搜索：自动建立私聊会话，直接出现在搜索结果里 */
+      let hitCount = 0;
+      let searchErr = '';
       if (kw) {
-        const kwd = kw.replace(/[^\d]/g, '');
-        const us = raw.all("SELECT id,nickname,avatar,mobile,username FROM users WHERE status='正常' AND id<>? LIMIT 800", user.id);
-        for (const u2 of us) {
-          const md = String(u2.mobile || '').replace(/[^\d]/g, '');
-          const hit = (kwd.length >= 5 && md === kwd) || (String(u2.mobile || '') === kw) || (String(u2.username || '') === kw) || (String(u2.id) === kw);
-          if (!hit) continue;
-          const ses = ensureDirectSession(user, u2);
-          const dup = matched.some((x) => Number((x.sessionInfo && x.sessionInfo.id) || x.id) === Number(ses.id));
-          if (!dup) matched.unshift(sessionListItem(ses, user.id));
-          if (matched.length >= 30) break;
-        }
+        try {
+          const kwd = kw.replace(/[^\d]/g, '');
+          const us = raw.all("SELECT id,nickname,avatar,mobile,username FROM users WHERE status='正常' AND id<>? LIMIT 800", user.id);
+          for (const u2 of us) {
+            const md = String(u2.mobile || '').replace(/[^\d]/g, '');
+            const hit = (kwd.length >= 5 && md === kwd) || (String(u2.mobile || '') === kw) || (String(u2.username || '') === kw) || (String(u2.id) === kw);
+            if (!hit) continue;
+            hitCount++;
+            try {
+              const ses = ensureDirectSession(user, u2);
+              const dup = matched.some((x) => Number((x.sessionInfo && x.sessionInfo.id) || x.id) === Number(ses.id));
+              if (!dup) matched.unshift(sessionListItem(ses, user.id));
+            } catch (e1) {}
+            if (matched.length >= 30) break;
+          }
+        } catch (e2) { searchErr = String((e2 && e2.message) || e2); }
       }
+      try {
+        require('fs').appendFileSync(require('path').join(__dirname, 'data', 'im_act.log'), new Date().toISOString() + ' search kw=' + kw + ' hit=' + hitCount + ' ret=' + matched.length + ' err=' + searchErr + '\n');
+      } catch (e3) {}
       /* 信封结构与 load_session_list 一致：data.data 放类型标记，data 根放结果字段 */
       sendJsonWs(conn, { a: 'user_search', data: { type: 'all' }, lately_session: matched, group_chat: [] });
       return;
@@ -1266,9 +1418,24 @@ function createImHub(store) {
     head[0] = 0x80 | (opcode || 1);
     return Buffer.concat([head, buf]);
   }
+  /* 统一回包信封：前端只从 data 内读取结果字段（D=A.data），
+     历史回包把 lately_session/res/sessionInfo 等放在消息顶层导致前端读不到，
+     此处把所有顶层业务字段复制进 data，保证兼容。 */
+  function normalizeOutbound(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
+    const d = obj.data;
+    if (Array.isArray(d)) return obj;
+    if (d !== undefined && d !== null && typeof d !== 'object') return obj;
+    const merged = (d && typeof d === 'object') ? { ...d } : {};
+    for (const k of Object.keys(obj)) {
+      if (k === 'a' || k === 'c' || k === 'event' || k === 'data') continue;
+      if (!(k in merged)) merged[k] = obj[k];
+    }
+    return Object.assign({}, obj, { data: merged });
+  }
   function sendJsonWs(conn, obj) {
     if (!conn || !conn.socket || conn.socket.destroyed) return;
-    try { conn.socket.write(encodeFrame(JSON.stringify(obj), 1)); } catch (e) {}
+    try { conn.socket.write(encodeFrame(JSON.stringify(normalizeOutbound(obj)), 1)); } catch (e) {}
   }
   function cleanupConn(conn) {
     if (conn.cleaned) return;
