@@ -909,6 +909,20 @@ function createImHub(store) {
         const prev = String(it.lastMessage && it.lastMessage.last_message || '').toLowerCase();
         return name.includes(kw) || prev.includes(kw);
       }) : [];
+      /* 手机号 / 用户ID / 登录名 搜索：自动建立私聊会话，直接出现在搜索结果里 */
+      if (kw) {
+        const kwd = kw.replace(/[^\d]/g, '');
+        const us = raw.all("SELECT id,nickname,avatar,mobile,username FROM users WHERE status='正常' AND id<>? LIMIT 800", user.id);
+        for (const u2 of us) {
+          const md = String(u2.mobile || '').replace(/[^\d]/g, '');
+          const hit = (kwd.length >= 5 && md === kwd) || (String(u2.mobile || '') === kw) || (String(u2.username || '') === kw) || (String(u2.id) === kw);
+          if (!hit) continue;
+          const ses = ensureDirectSession(user, u2);
+          const dup = matched.some((x) => Number((x.sessionInfo && x.sessionInfo.id) || x.id) === Number(ses.id));
+          if (!dup) matched.unshift(sessionListItem(ses, user.id));
+          if (matched.length >= 30) break;
+        }
+      }
       /* 信封结构与 load_session_list 一致：data.data 放类型标记，data 根放结果字段 */
       sendJsonWs(conn, { a: 'user_search', data: { data: { type: 'all' }, lately_session: matched, group_chat: [] } });
       return;
