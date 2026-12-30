@@ -796,11 +796,15 @@ function createShopApi(store, rootDir, imHub) {
         sid = Number(g && g.id) || 0;
       }
       let rows = [];
+      let errMsg = '';
       if (sid) {
         try {
           rows = store.raw.all("SELECT u.id AS id, u.nickname AS nickname, u.avatar AS avatar FROM im_members m JOIN users u ON u.id=m.user_id WHERE m.session_id=? ORDER BY u.id", sid);
-        } catch (e) { rows = []; }
+        } catch (e) { rows = []; errMsg = String((e && e.message) || e); }
       }
+      try {
+        require('fs').appendFileSync(rootDir + '/data/flow_probe.log', new Date().toISOString() + ' {"tag":"im_members","uid":' + Number(user.id) + ',"sid":' + Number(sid) + ',"n":' + rows.length + ',"err":"' + String(errMsg).replace(/"/g, "'") + '"}\n');
+      } catch (e) {}
       return ok({ session_id: sid, list: rows.map((r) => ({ id: Number(r.id) || 0, nickname: String(r.nickname || ('用户' + String(r.id))), avatar: String(r.avatar || '/webStatic/donglai-day.png') })) });
     }
     /* 订单流程：前端探测（定位面板失败时用于排查） */
