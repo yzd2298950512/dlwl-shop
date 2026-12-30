@@ -815,6 +815,32 @@ function createImHub(store) {
     }
     if (c === 'Message' && a === 'orderGroupAction') {
       const action = String(d.action || '');
+      if (action === 'push_status_card' || action === 'face_unlock') {
+        const oid = Number(d.order_id) || 0;
+        let order = oid > 0 ? raw.get('SELECT * FROM orders WHERE id=?', oid) : null;
+        if (order && Number(order.user_id) !== Number(user.id) && Number(order.seller_user_id) !== Number(user.id) && Number(user.is_admin) !== 1) order = null;
+        let session = conn.activeSessionId ? getSession(conn.activeSessionId) : null;
+        if (session && !memberOf(session.id, user.id)) session = null;
+        if (!session && order) session = ensureOrderGroup(order);
+        if (!order && session && session.order_id) order = raw.get('SELECT * FROM orders WHERE id=?', session.order_id);
+        if (!session) { sendJsonWs(conn, { a: 'show_msg', type: 'error', msg: '当前不是订单群，无法推送' }); return; }
+        if (!order) { sendJsonWs(conn, { a: 'show_msg', type: 'error', msg: '该群未关联订单，暂无法推送' }); return; }
+        conn.activeSessionId = session.id;
+        let text = '';
+        if (action === 'face_unlock') {
+          text = ['【解人脸教程】', '1. 打开游戏客户端并进入登录页', '2. 选择「人脸验证」后点击开始', '3. 按屏幕提示完成人脸识别', '4. 完成后回到本群回复「已完成」', '若多次失败请直接在群内联系客服协助处理。'].join('\n');
+        } else {
+          const stateMap = { '0': '待支付', '1': '待交付', '2': '待收货', '20': '进行中', '26': '待结算', '3': '已完成', '4': '已完成', '30': '已完成', '-1': '已取消', '6': '已取消', '50': '待号主确认', '52': '待号主确认' };
+          const st = stateMap[String(order.state)] || '处理中';
+          const amount = (Number(order.pay_cents || 0) / 100).toFixed(2);
+          text = ['【订单状态卡片】', '订单号：' + (order.order_no || ''), '商品：' + (order.product_name || '账号租赁') + (order.game ? '（' + order.game + '）' : ''), '当前状态：' + st, '订单金额：￥' + amount, '更新时间：' + nowStr(), '如需协助请直接在群内留言。'].join('\n');
+        }
+        const row = insertMessage(session.id, user.id, 'default', text);
+        if (row) broadcastMessage(session, row, {});
+        sendJsonWs(conn, { a: 'order_group_action', data: { action: action, ok: 1, message_id: row ? Number(row.id) : 0, session_id: session.id } });
+        try { console.log('[IM] push', action, 'sid=' + session.id, 'mid=' + (row ? row.id : 0)); } catch (e) {}
+        return;
+      }
       if (action !== 'contact_csr' && action !== 'open_group' && action !== 'enter_group') return;
       let order = null;
       if (Number(d.order_id) > 0) order = raw.get('SELECT * FROM orders WHERE id=?', Number(d.order_id));
