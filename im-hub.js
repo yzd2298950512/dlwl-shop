@@ -26,6 +26,18 @@ function createImHub(store) {
       last_msg_at INTEGER DEFAULT 0,
       last_msg TEXT DEFAULT ''
     );
+    CREATE TABLE IF NOT EXISTS im_reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER DEFAULT 0,
+      session_id INTEGER DEFAULT 0,
+      type TEXT DEFAULT 'user',
+      describe TEXT DEFAULT '',
+      mobile TEXT DEFAULT '',
+      images TEXT DEFAULT '',
+      csr_id INTEGER DEFAULT 0,
+      status INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT ''
+    );
     CREATE TABLE IF NOT EXISTS im_members (
       session_id INTEGER NOT NULL,
       user_id INTEGER NOT NULL,
@@ -669,7 +681,28 @@ function createImHub(store) {
       } else if (a === 'updateUserConfig') {
         sendJsonWs(conn, { a: 'show_msg', type: 'success', msg: '已保存' });
       } else if (a === 'report') {
-        sendJsonWs(conn, { a: 'show_msg', type: 'success', msg: '已收到反馈' });
+        const rUid = Number(conn.userId || 0);
+        const rType = String(d.type || 'user');
+        const rDesc = String(d.describe || '').trim();
+        if (!rDesc) {
+          sendJsonWs(conn, { a: 'report', data: { ok: 0, msg: '请填写投诉说明' } });
+          sendJsonWs(conn, { a: 'show_msg', type: 'error', msg: '请填写投诉说明' });
+          return;
+        }
+        const rImages = String(d.reportimage || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).join(',');
+        try {
+          raw.run('INSERT INTO im_reports(user_id,session_id,type,describe,mobile,images,csr_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+            rUid, Number(d.session_id) || 0, rType, rDesc, String(d.mobile || ''), rImages, Number(d.user_id) || 0, 0, nowStr());
+        } catch (e) { try { console.log('[IM] report insert err', e.message); } catch (e2) {} }
+        const rRow = raw.get('SELECT id FROM im_reports ORDER BY id DESC LIMIT 1');
+        sendJsonWs(conn, { a: 'report', data: { ok: 1, id: rRow ? Number(rRow.id) : 0, type: rType } });
+        sendJsonWs(conn, { a: 'show_msg', type: 'success', msg: rType === 'feedback' ? '反馈已提交，感谢您的建议' : '投诉已提交，客服会尽快处理' });
+        try {
+          const rAdmin = adminRow();
+          if (rAdmin && rUid && Number(rAdmin.id) !== rUid) {
+            sendToUser(rAdmin.id, { a: 'show_msg', type: 'info', msg: (rType === 'feedback' ? '收到新的用户反馈' : '收到新的客服投诉') + '，请在后台查看' });
+          }
+        } catch (e) {}
       }
       return;
     }
@@ -859,6 +892,22 @@ function createImHub(store) {
       conn.activeSessionId = session.id;
       const last = lastMessageRow(session.id);
       sendJsonWs(conn, { a: 'open_session', data: { sessionInfo: sessionInfo(session, user.id), lastMessage: { last_message: last ? previewOf(last) : '', last_time: Number(session.last_msg_at) || 0 }, unreadMessagesNumber: unreadCount(session.id, user.id) } });
+      return;
+    }
+    if (c === 'Message' && a === 'rateCsrService') {
+      const rRating = Number(d.rating) || 0;
+      const rSid = Number(d.session_id) || 0;
+      const rHist = Number(d.reception_history_id) || 0;
+      if (!rSid || [1, 2, 3].indexOf(rRating) < 0) {
+        sendJsonWs(conn, { a: 'rate_csr_service', data: { ok: 0, msg: '评分参数无效' } });
+        return;
+      }
+      try {
+        raw.run('INSERT INTO im_reports(user_id,session_id,type,describe,mobile,images,csr_id,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+          user.id, rSid, 'rating', '评分:' + rRating, '', '', rHist, 0, nowStr());
+      } catch (e) {}
+      sendJsonWs(conn, { a: 'rate_csr_service', data: { ok: 1, rating: rRating, session_id: rSid } });
+      sendJsonWs(conn, { a: 'show_msg', type: 'success', msg: '感谢您的评价' });
       return;
     }
     if (c === 'Message' && a === 'selectCsrOrder') {
