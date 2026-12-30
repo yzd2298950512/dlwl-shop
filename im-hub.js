@@ -934,7 +934,9 @@ function createImHub(store) {
         if (type.indexOf('group') < 0) {
           const us = raw.all("SELECT id,nickname,avatar,mobile,username FROM users WHERE status='正常' AND id<>? LIMIT 1000", user.id);
           for (const u2 of us) {
-            const hit = (String(u2.mobile || '') === kw) || (String(u2.username || '') === kw) || (String(u2.id) === kw) || String(u2.nickname || '').toLowerCase().includes(kwl);
+            const kwd = kw.replace(/[^\d]/g, '');
+            const md = String(u2.mobile || '').replace(/[^\d]/g, '');
+            const hit = (kwd.length >= 5 && md === kwd) || (String(u2.mobile || '') === kw) || (String(u2.username || '') === kw) || (String(u2.id) === kw) || String(u2.nickname || '').toLowerCase().includes(kwl);
             if (!hit) continue;
             res.push({ id: u2.id, nickname: u2.nickname || '用户', avatar: u2.avatar || LOGO, type: 'user', bio: '', is_friend: 1 });
             if (res.length >= 40) break;
@@ -942,6 +944,51 @@ function createImHub(store) {
         }
       }
       sendJsonWs(conn, { a: 'search_new_contact', data: { res: res } });
+      return;
+    }
+    /* ---------- 通讯录：好友 / 群聊列表 ---------- */
+    if (c === 'User' && a === 'loadContact') {
+      const method = String(d.method || 'get');
+      const items = [];
+      if (method === 'all-group-chat') {
+        const gs = raw.all("SELECT s.* FROM im_members m JOIN im_sessions s ON s.id=m.session_id WHERE m.user_id=? AND s.type='group' ORDER BY COALESCE(s.last_msg_at,'') DESC, s.id DESC LIMIT 300", user.id);
+        for (const ses of gs) items.push({ id: ses.id, nickname: groupDisplayName(ses), avatar: LOGO, type: 'group', user_count: Math.max(2, membersOf(ses.id).length), is_group_user: 1, bio: '' });
+      } else {
+        const ds = raw.all("SELECT s.* FROM im_members m JOIN im_sessions s ON s.id=m.session_id WHERE m.user_id=? AND s.type='single' AND s.kind IN ('direct','service') ORDER BY COALESCE(s.last_msg_at,'') DESC, s.id DESC LIMIT 300", user.id);
+        for (const ses of ds) {
+          const other = membersOf(ses.id).find((x) => Number(x.user_id) !== Number(user.id));
+          if (!other) continue;
+          const ou = getUser(Number(other.user_id));
+          if (!ou) continue;
+          items.push({ id: ou.id, friend_id: ou.id, nickname: ou.nickname || ('用户' + String(ou.mobile || '').slice(-4)), avatar: ou.avatar || LOGO, type: 'user', is_friend: 1, bio: '' });
+        }
+      }
+      if (method !== 'all-group-chat' && (Number(user.is_admin) === 1 || /管理员|客服/.test(String(user.role || '')))) {
+        const have = new Set(items.map((it) => Number(it.id)));
+        const us = raw.all("SELECT id,nickname,avatar,mobile FROM users WHERE status='正常' AND id<>? ORDER BY id DESC LIMIT 200", user.id);
+        for (const u3 of us) {
+          if (have.has(Number(u3.id))) continue;
+          items.push({ id: u3.id, friend_id: u3.id, nickname: u3.nickname || ('用户' + String(u3.mobile || '').slice(-4)), avatar: u3.avatar || LOGO, type: 'user', is_friend: 1, bio: '' });
+        }
+      }
+      sendJsonWs(conn, { a: 'load_contact', res: { initialPinyinArr: { '#': items } }, data: { method: method } });
+      return;
+    }
+    /* ---------- 通讯录：添加好友（手机号搜索后可直接添加） ---------- */
+    if (c === 'User' && a === 'createNewContact') {
+      const uid = Number(d.id) || 0;
+      const target = uid ? getUser(uid) : null;
+      if (!target) { sendJsonWs(conn, { a: 'new_friends_option', msg: '用户不存在', type: 'error' }); return; }
+      if (Number(target.id) === Number(user.id)) { sendJsonWs(conn, { a: 'new_friends_option', msg: '不能添加自己为好友', type: 'error' }); return; }
+      ensureDirectSession(user, target);
+      sendJsonWs(conn, { a: 'create_new_contact', info: { id: target.id, nickname: target.nickname || ('用户' + String(target.mobile || '').slice(-4)), avatar: target.avatar || LOGO, type: 'user', is_friend: 1, bio: '' }, data: { type: 'friends', method: 'post' }, group: [] });
+      try { sendToUser(Number(target.id), { a: 'reload_session_list', data: {} }); } catch (e) {}
+      try { sendToUser(Number(user.id), { a: 'reload_session_list', data: {} }); } catch (e) {}
+      return;
+    }
+    /* ---------- 通讯录：好友申请处理 ---------- */
+    if (c === 'User' && a === 'newFriendsOption') {
+      sendJsonWs(conn, { a: 'new_friends_option', msg: '已处理', type: 'success', session_id: Number(d.session_id) || 0 });
       return;
     }
   }
