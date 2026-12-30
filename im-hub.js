@@ -1087,7 +1087,7 @@ function createImHub(store) {
   /* ---------- HTTP 初始化接口 ---------- */
   function originOf(req) {
     const proto = String((req.headers && req.headers['x-forwarded-proto']) || 'http').split(',')[0].trim() || 'http';
-    const host = String((req.headers && req.headers.host) || 'dlwl.zlczg.com');
+    const host = String((req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'dlwl.zlczg.com').split(',')[0].trim();
     return proto + '://' + host;
   }
   function handleHttp(pathname, search, req) {

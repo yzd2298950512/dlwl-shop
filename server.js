@@ -852,7 +852,7 @@ function handleCommonUpload(req, res, opts) {
       let url = '/' + dirRel + '/' + name;
       if (opt.absolute) {
         const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http';
-        const host = String(req.headers['host'] || '127.0.0.1');
+        const host = String(req.headers['x-forwarded-host'] || req.headers['host'] || '127.0.0.1').split(',')[0].trim();
         url = proto + '://' + host + url;
       }
       return sendJson(res, 200, { code: 1, msg: '上传成功', time: nowSeconds(), data: { url, fullurl: url, full_url: url, filename: name, size: fileBuf.length } });
@@ -1003,6 +1003,7 @@ const server = http.createServer((req, res) => {
   else if (pathname.startsWith('/ext/')) { ossBase = path.join(ROOT, 'ext'); ossRel = pathname.slice('/ext/'.length); }
   else if (pathname.startsWith('/uploads/')) ossRel = pathname.slice(1);
   if (ossRel) {
+    try { res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); } catch (e) {}
     const webpPath = safeJoin(ossBase, ossRel + '.webp');
     if (webpPath && serveFile(res, webpPath)) return;
     const origPath = safeJoin(ossBase, ossRel);
