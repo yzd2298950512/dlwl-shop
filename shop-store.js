@@ -1767,6 +1767,18 @@ function createStore(rootDir) {
     });
     return { ok: true };
   }
+  /* 订单已结束且商品重新在售时，状态文案与后台保持一致，统一显示「在售」 */
+  function stateTextForOrder(o) {
+    const st = String(o && o.state);
+    const base = STATE_TEXT[st] || st;
+    if ([3, 4, 30].indexOf(Number(st)) >= 0) {
+      try {
+        const pr = get('SELECT status FROM products WHERE id=?', Number(o.product_id) || 0);
+        if (pr && pr.status === 'active') return '在售';
+      } catch (e) {}
+    }
+    return base;
+  }
   function orderDetail(orderId, viewer) {
     refreshOrderStates();
     const o = get('SELECT * FROM orders WHERE id=?', Number(orderId) || 0);
@@ -1785,7 +1797,7 @@ function createStore(rootDir) {
       handover_seller_ready: Number(o.handover_seller_ready) || 0, handover_buyer_ready: Number(o.handover_buyer_ready) || 0,
       handover_both_ready: (Number(o.handover_seller_ready) && Number(o.handover_buyer_ready)) ? 1 : 0,
       product_id: o.product_id, order_type: 2, order_source: 1,
-      state: o.state, state_text: STATE_TEXT[String(o.state)] || String(o.state),
+      state: o.state, state_text: stateTextForOrder(o),
       order_status: o.order_status, pay_status: o.pay_status, pay_type: o.pay_type,
       pay_price: yuan(o.pay_cents), account_price: yuan(o.rent_cents), coin_account_price: yuan(o.rent_cents),
       deposit_price: yuan(o.deposit_cents), used_deposit_price: '0.00', prepay_consumption_price: '0.00', deposit_detail: [],

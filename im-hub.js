@@ -402,6 +402,18 @@ function createImHub(store) {
     ];
   }
   /* 群聊订单脱敏信息：不含登录凭证、手机号等敏感字段 */
+  /* 订单完成后若商品已重新在售，聊天内状态与后台保持一致显示「在售」 */
+  function orderStateText(order) {
+    const st = String(order && order.state);
+    let text = STATE_TEXT[st] || '订单';
+    if ([3, 4, 30].indexOf(Number(st)) >= 0) {
+      try {
+        const pr = raw.get('SELECT status FROM products WHERE id=?', Number(order.product_id) || 0);
+        if (pr && pr.status === 'active') text = '在售';
+      } catch (e) {}
+    }
+    return text;
+  }
   function publicGroupOrder(order, viewer) {
     const myId = Number(viewer && viewer.id) || 0;
     let role = '成员';
@@ -414,7 +426,7 @@ function createImHub(store) {
       product_name: order.product_name || '账号租赁',
       game: order.game || '',
       state: Number(order.state),
-      state_text: STATE_TEXT[String(order.state)] || '订单',
+      state_text: orderStateText(order),
       rental_period_text: (Number(order.hours) || 24) + '小时',
       rent_price: yuan(order.rent_cents),
       deposit_price: yuan(order.deposit_cents),
