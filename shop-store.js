@@ -1361,6 +1361,8 @@ function createStore(rootDir) {
     const lastPage = Math.max(1, Math.ceil(total / ps));
     const list = rows.slice((p - 1) * ps, p * ps).map((row) => {
       const prod = toProduct(row, { viewerId: uid });
+      /* 号主自己的列表不隐藏进行中的号，否则订单变进行中后在前台消失 */
+      prod.is_rented = 0;
       const st = row.status;
       const onSale = st === 'active' || st === 'renting';
       const fee = ensureListingFeeRow(row);
